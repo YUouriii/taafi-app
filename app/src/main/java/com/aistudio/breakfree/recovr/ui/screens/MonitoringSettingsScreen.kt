@@ -42,10 +42,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aistudio.breakfree.recovr.BuildConfig
 import com.aistudio.breakfree.recovr.localization.Translations
 import com.aistudio.breakfree.recovr.model.AppLanguage
 import com.aistudio.breakfree.recovr.monitoring.AccessibilityMonitor
+import com.aistudio.breakfree.recovr.monitoring.DnsBlocklist
 import com.aistudio.breakfree.recovr.monitoring.DnsShield
 import com.aistudio.breakfree.recovr.monitoring.ExplicitContentDetector
 import com.aistudio.breakfree.recovr.monitoring.MonitoringManager
@@ -95,8 +95,8 @@ fun MonitoringSettingsScreen(
 
     // Persisted, so the accessibility service sees the same values after a restart.
     val strictGuardMode by viewModel.strictGuardEnabled.collectAsState()
-    val warningBufferEnabled by viewModel.warningBufferEnabled.collectAsState()
     val keywordFilterEnabled by viewModel.keywordFilterEnabled.collectAsState()
+    val safeSearchEnabled by viewModel.safeSearchEnabled.collectAsState()
     val monitoringConsentGranted by viewModel.monitoringConsentGranted.collectAsState()
     val appsMonitoringConsentGranted by viewModel.appsMonitoringConsentGranted.collectAsState()
 
@@ -339,57 +339,6 @@ fun MonitoringSettingsScreen(
             }
 
             // ---------------------------------------------------------------
-            // Step-back window preview (debug only: it fabricates a detection)
-            // ---------------------------------------------------------------
-            if (BuildConfig.DEBUG) {
-                item {
-                    SoftCard(contentPadding = 16.dp) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                IconTile(type = CostumeIconType.TIMER, tint = SoftGold, size = 38.dp)
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = Translations.t("grace_banner_title", language),
-                                        color = TextPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp
-                                    )
-                                    Text(
-                                        text = Translations.t("simulate_grace_desc", language),
-                                        color = TextMuted,
-                                        fontSize = 11.sp,
-                                        lineHeight = 15.sp
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Pill(
-                                text = Translations.t("buffer_label", language),
-                                color = SoftGold
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        PrimaryButton(
-                            text = Translations.t("simulate_grace_btn", language),
-                            onClick = { viewModel.simulateGracePeriod() },
-                            icon = CostumeIconType.TIMER,
-                            containerColor = SoftGold,
-                            contentColor = Color(0xFF241A00),
-                            modifier = Modifier.testTag("settings_simulate_grace_button")
-                        )
-                    }
-                }
-            }
-
             // ---------------------------------------------------------------
             // Protection controls
             // ---------------------------------------------------------------
@@ -416,20 +365,6 @@ fun MonitoringSettingsScreen(
                     )
                     SoftDivider(modifier = Modifier.padding(horizontal = 12.dp))
                     SettingRow(
-                        iconType = CostumeIconType.TIMER,
-                        title = Translations.t("grace_buffer_toggle", language),
-                        subtitle = Translations.t("grace_buffer_desc", language),
-                        tint = SoftGold,
-                        trailing = {
-                            GuardSwitch(
-                                checked = warningBufferEnabled,
-                                onCheckedChange = { viewModel.setWarningBufferEnabled(it) },
-                                testTag = "toggle_warning_buffer"
-                            )
-                        }
-                    )
-                    SoftDivider(modifier = Modifier.padding(horizontal = 12.dp))
-                    SettingRow(
                         iconType = CostumeIconType.LOCKED,
                         title = Translations.t("keyword_filter_toggle", language),
                         subtitle = Translations.t("keyword_filter_desc", language),
@@ -439,6 +374,20 @@ fun MonitoringSettingsScreen(
                                 checked = keywordFilterEnabled,
                                 onCheckedChange = { viewModel.setKeywordFilterEnabled(it) },
                                 testTag = "toggle_explicit_filter"
+                            )
+                        }
+                    )
+                    SoftDivider(modifier = Modifier.padding(horizontal = 12.dp))
+                    SettingRow(
+                        iconType = CostumeIconType.SHIELD_CHECK,
+                        title = Translations.t("safe_search_toggle", language),
+                        subtitle = Translations.t("safe_search_desc", language),
+                        tint = SoftGold,
+                        trailing = {
+                            GuardSwitch(
+                                checked = safeSearchEnabled,
+                                onCheckedChange = { viewModel.setSafeSearchEnabled(it) },
+                                testTag = "toggle_safe_search"
                             )
                         }
                     )
@@ -708,6 +657,17 @@ private fun DnsShieldCard(
                     fontSize = 12.sp,
                     lineHeight = 18.sp
                 )
+                val coveredDomains = DnsBlocklist.domainCount
+                if (coveredDomains > 0) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = Translations.t("dns_shield_coverage", language)
+                            .replace("{count}", "%,d".format(coveredDomains)),
+                        color = if (isActive) GreenCalmLight else TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(8.dp))
             Pill(

@@ -167,6 +167,9 @@ class GuardForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!UninstallLock.releaseIfDue(this)) {
+            UninstallLock.ensureDeviceOwnerCommitment(this)
+        }
         // Re-post on every start so a Stealth Mode toggle (which changes the wording and
         // the icon) is reflected immediately instead of waiting for a process restart.
         Companion.createChannel(this)

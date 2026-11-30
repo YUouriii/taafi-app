@@ -18,15 +18,19 @@ class MonitoringPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_STRICT_GUARD, true)
         set(value) = prefs.edit().putBoolean(KEY_STRICT_GUARD, value).apply()
 
-    /** Whether the 120-second step-back window is offered before anything is recorded. */
-    var warningBufferEnabled: Boolean
-        get() = prefs.getBoolean(KEY_WARNING_BUFFER, true)
-        set(value) = prefs.edit().putBoolean(KEY_WARNING_BUFFER, value).apply()
-
     /** Whether text/search keywords are matched in addition to the domain list. */
     var keywordFilterEnabled: Boolean
         get() = prefs.getBoolean(KEY_KEYWORD_FILTER, true)
         set(value) = prefs.edit().putBoolean(KEY_KEYWORD_FILTER, value).apply()
+
+    /**
+     * Pin Google, Bing, DuckDuckGo and YouTube to their SafeSearch / Restricted Mode
+     * frontends at the DNS layer. On by default; it only applies while the DNS shield is
+     * active.
+     */
+    var safeSearchEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SAFE_SEARCH, true)
+        set(value) = prefs.edit().putBoolean(KEY_SAFE_SEARCH, value).apply()
 
     /** Explicit consent to run the accessibility monitor (Play policy requirement). */
     var monitoringConsentGranted: Boolean
@@ -79,16 +83,12 @@ class MonitoringPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_FIRST_RUN_SETUP, false)
         set(value) = prefs.edit().putBoolean(KEY_FIRST_RUN_SETUP, value).apply()
 
-    /** Length of the step-back window in seconds (0 when the buffer is disabled). */
-    fun graceBufferSeconds(): Int = if (warningBufferEnabled) GRACE_BUFFER_SECONDS else 0
-
     companion object {
         const val PREFS_NAME = "breakfree_prefs"
-        const val GRACE_BUFFER_SECONDS = 120
 
         private const val KEY_STRICT_GUARD = "monitor_strict_guard"
-        private const val KEY_WARNING_BUFFER = "monitor_warning_buffer"
         private const val KEY_KEYWORD_FILTER = "monitor_keyword_filter"
+        private const val KEY_SAFE_SEARCH = "dns_safe_search"
         private const val KEY_MONITORING_CONSENT = "monitor_consent_granted"
         private const val KEY_APPS_MONITORING_CONSENT = "monitor_apps_consent_granted"
         private const val KEY_DNS_SHIELD_ENABLED = "dns_shield_enabled"

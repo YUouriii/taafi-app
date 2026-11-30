@@ -64,12 +64,33 @@ object ExplicitContentDetector {
     /** Supported browser packages to monitor. */
     val monitoredBrowsers = setOf(
         "com.android.chrome",
+        "com.chrome.beta",
+        "com.chrome.dev",
+        "com.chrome.canary",
         "org.mozilla.firefox",
+        "org.mozilla.firefox_beta",
+        "org.mozilla.focus",
         "com.sec.android.app.sbrowser", // Samsung Internet
+        "com.sec.android.app.sbrowser.beta",
         "com.microsoft.emmx", // Edge
+        "com.microsoft.emmx.canary",
         "com.opera.browser",
+        "com.opera.mini.native",
+        "com.opera.gx",
         "com.brave.browser",
-        "com.duckduckgo.mobile.android"
+        "com.brave.browser_beta",
+        "com.duckduckgo.mobile.android",
+        "com.vivaldi.browser",
+        "com.yandex.browser",
+        "com.kiwibrowser.browser",
+        "com.ecosia.android",
+        "com.qwant.liberty",
+        "com.UCMobile.intl",
+        "com.mi.globalbrowser",
+        "com.heytap.browser",
+        "com.transsion.phoenix",
+        "com.android.browser", // AOSP
+        "com.quark.browser"
     )
 
     /**

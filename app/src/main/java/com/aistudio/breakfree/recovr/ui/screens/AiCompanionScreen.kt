@@ -100,7 +100,6 @@ data class UrgeActionChip(
     val title: String,
     val iconType: CostumeIconType,
     val isEmergency: Boolean = false,
-    val isSosDirect: Boolean = false,
     val accentColor: Color = GreenCalm
 )
 
@@ -178,12 +177,6 @@ fun AiCompanionScreen(
             title = Translations.t("ai_chip_why_started", language),
             iconType = CostumeIconType.SPROUT,
             accentColor = GreenCalmLight
-        ),
-        UrgeActionChip(
-            title = Translations.t("breathing_sos_chip", language),
-            iconType = CostumeIconType.MEDITATION,
-            isSosDirect = true,
-            accentColor = SoftCoral
         )
     )
 
@@ -195,8 +188,7 @@ fun AiCompanionScreen(
         ScreenHeader(
             title = Translations.t("ai_title", language),
             subtitle = Translations.t("ai_subtitle", language),
-            iconType = CostumeIconType.BRAIN,
-            onSosClick = { viewModel.openSosModal() }
+            iconType = CostumeIconType.BRAIN
         )
 
         // Model status & API key configuration row (compact, single line)
@@ -289,13 +281,7 @@ fun AiCompanionScreen(
                 items(actionChips) { chip ->
                     QuickActionChip(
                         chip = chip,
-                        onClick = {
-                            if (chip.isSosDirect) {
-                                viewModel.openSosModal()
-                            } else {
-                                viewModel.sendChatMessage(chip.title)
-                            }
-                        }
+                        onClick = { viewModel.sendChatMessage(chip.title) }
                     )
                 }
                 item {

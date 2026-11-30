@@ -99,9 +99,6 @@ import com.aistudio.breakfree.recovr.ui.components.CostumeIconType
 import com.aistudio.breakfree.recovr.ui.components.FirstRunShieldSetupDialog
 import com.aistudio.breakfree.recovr.stealth.StealthManager
 import com.aistudio.breakfree.recovr.ui.components.StealthLockScreen
-import com.aistudio.breakfree.recovr.pause.PauseNotifier
-import com.aistudio.breakfree.recovr.ui.components.PauseGateScreen
-import com.aistudio.breakfree.recovr.ui.components.SosBreathingModal
 import com.aistudio.breakfree.recovr.update.AutoUpdater
 import com.aistudio.breakfree.recovr.ui.screens.AiCompanionScreen
 import com.aistudio.breakfree.recovr.ui.screens.CommunityScreen
@@ -213,18 +210,6 @@ class MainActivity : FragmentActivity() {
     }
 
     /**
-     * Tapping a pause notification while the app is already open must reopen the gate,
-     * not just bring the last tab forward.
-     */
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        if (intent.getBooleanExtra(PauseNotifier.EXTRA_OPEN_PAUSE, false)) {
-            viewModel.resumePauseGate()
-        }
-    }
-
-    /**
      * Re-applies the DNS shield when it is on: system Private DNS for a Device Owner, the
      * DNS-only VPN otherwise. The Device Owner path performs a DoT connectivity check,
      * which blocks, so the work runs off the main thread. The UI status is refreshed
@@ -273,15 +258,7 @@ fun BreakFreeApp(
     language: AppLanguage
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    val isSosVisible by viewModel.isSosModalVisible.collectAsState()
-    // The Pause: a ten-minute gate that can open over any tab.
-    val pauseGate by viewModel.pauseGate.collectAsState()
-    val myPromise by viewModel.myPromise.collectAsState()
-    val urgesSurvived by viewModel.urgesSurvived.collectAsState()
     val streakSummary by viewModel.streakSummary.collectAsState()
-    // Shown on whatever tab the user is on: a pending streak decision must not be hidden
-    // behind the Home tab.
-    val showRelapseConfirmation by viewModel.showRelapseConfirmation.collectAsState()
 
     // First-run Shield setup: shown once, when the app opens for the first time.
     val firstRunSetupDone by viewModel.firstRunSetupDone.collectAsState()
@@ -372,33 +349,6 @@ fun BreakFreeApp(
             }
         }
 
-        // Full screen emergency SOS modal
-        SosBreathingModal(
-            isVisible = isSosVisible,
-            language = language,
-            onDismiss = { viewModel.closeSosModal() },
-            onComplete = { viewModel.completeSosSession() },
-            onStartPause = { viewModel.startPauseGate() }
-        )
-
-        // The Pause: ten minutes between the urge and the relapse. Drawn above the tabs
-        // so it cannot be lost behind a screen the user navigates to.
-        if (pauseGate.isVisible) {
-            PauseGateScreen(
-                state = pauseGate,
-                promise = myPromise,
-                cleanDays = streakSummary.days,
-                bestDays = maxOf(
-                    streakSummary.longestStreakSeconds / 86_400L,
-                    streakSummary.days
-                ),
-                urgesSurvived = urgesSurvived,
-                language = language,
-                onSavePromise = { viewModel.saveMyPromise(it) },
-                onFinish = { viewModel.finishPauseGate(it) }
-            )
-        }
-
         // First run: the Shield only works if the system permissions behind it exist, so
         // the three layers are offered once, up front. Nothing is enabled by opening it.
         if (!firstRunSetupDone) {
@@ -464,80 +414,6 @@ fun BreakFreeApp(
                 containerColor = BlackElevated,
                 titleContentColor = TextPrimary,
                 textContentColor = TextSecondary
-            )
-        }
-
-        // The step-back window expired. Nothing is recorded until the user says what
-        // happened: a timer is not proof of a relapse.
-        if (showRelapseConfirmation) {
-            AlertDialog(
-                onDismissRequest = { viewModel.dismissRelapseConfirmation() },
-                icon = {
-                    CostumeBadge(
-                        type = CostumeIconType.TIMER,
-                        size = 46.dp,
-                        isGlowing = true,
-                        isCalmGreen = false,
-                        isFilled = true
-                    )
-                },
-                title = {
-                    Text(
-                        text = when (language) {
-                            AppLanguage.ARABIC -> "انتهت نافذة التراجع"
-                            AppLanguage.FRENCH -> "Votre fenêtre de recul est terminée"
-                            else -> "Your step-back window ended"
-                        },
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp
-                    )
-                },
-                text = {
-                    Text(
-                        text = when (language) {
-                            AppLanguage.ARABIC -> "لم نسجّل أي شيء بعد. هل حدثت انتكاسة فعلاً، أم أنك ما زلت نظيفاً؟ اختيارك يحدد ما نكتبه، لا المؤقّت."
-                            AppLanguage.FRENCH -> "Rien n'a encore été enregistré. Avez-vous vraiment rechuté, ou êtes-vous toujours propre ? Votre réponse décide de ce que nous écrivons — pas le minuteur."
-                            else -> "Nothing has been recorded yet. Did you actually slip, or are you still clean? Your answer decides what we write — not the timer."
-                        },
-                        color = TextSecondary,
-                        fontSize = 14.sp,
-                        lineHeight = 21.sp
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = { viewModel.confirmRelapse() },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = DangerRed,
-                            contentColor = OnDanger
-                        ),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text(
-                            text = when (language) {
-                            AppLanguage.ARABIC -> "نعم، حدثت انتكاسة"
-                            AppLanguage.FRENCH -> "Oui, j'ai rechuté"
-                            else -> "Yes, I slipped"
-                        },
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { viewModel.dismissRelapseConfirmation() }) {
-                        Text(
-                            text = when (language) {
-                            AppLanguage.ARABIC -> "لا، ما زلت نظيفاً"
-                            AppLanguage.FRENCH -> "Non, je suis toujours propre"
-                            else -> "No, I'm still clean"
-                        },
-                            color = GreenCalmLight,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                },
-                containerColor = BlackElevated,
-                titleContentColor = TextPrimary
             )
         }
 

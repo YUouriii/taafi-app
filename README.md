@@ -131,6 +131,35 @@ working even when the content monitor is off.
   the only opt-in piece. The accessibility monitor and the AI companion keep their own, separate
   disclosures.
 
+### Bundled blocklist, DoH blocking and SafeSearch
+
+- The filter ships with ~77,000 adult domains
+  (`app/src/main/assets/adult_blocklist.txt`, generated from StevenBlack/hosts *porn-only* plus a
+  curated set of brands). Matching is exact-host and parent-domain: `cdn.example.com` is caught
+  when `example.com` is listed, `notexample.com` never is.
+- The same list refuses the encrypted-DNS (DoH) endpoints Chrome, Firefox and others use to
+  bypass the system resolver (`dns.google`, `cloudflare-dns.com`, `dns.quad9.net`, …). With those
+  names refused, a browser falls back to the filtered resolver instead of tunnelling around it.
+- **SafeSearch pinning.** While the shield is active, Google, Bing, DuckDuckGo and YouTube are
+  answered with their filtered frontends (`forcesafesearch.google.com`, `strict.bing.com`,
+  `safe.duckduckgo.com`, `restrict.youtube.com`). The frontend address is resolved at runtime, so
+  a provider moving it cannot silently disable the pin.
+- An updated list can be dropped at `<filesDir>/adult_blocklist_update.txt`; it replaces the
+  bundled copy on the next start, so a refresh does not need a new APK.
+
+### Hard Block
+
+With **Hard Block** on (the default), the accessibility monitor does not wait for the step-back
+window. The moment a monitored page matches, a full-screen block covers it, the page is hidden,
+and the only way out is a 15-second breathing countdown followed by an explicit "I'm stepping back"
+that returns to the home screen. Reopening the same page is blocked again within seconds.
+
+A hard block never resets the streak: the exposure was stopped before it happened. Stepping
+back clears the flagged app's task stack and kills its background process, so reopening it starts
+at its main screen instead of landing back on the search you just left. Apps that restore their own
+tabs (Chrome does) can still bring that tab back — and it is blocked again immediately. Turn Hard
+Block off to get the gentler reminder and the 120-second step-back window instead.
+
 ### Device Owner vs. normal install
 
 | | Device Owner | Normal install |
@@ -147,6 +176,13 @@ names. `UninstallLock.releaseIfDue` removes the restriction **before** releasing
 that point the app would no longer have the authority to change it. The resolver itself stays in
 place and becomes user-editable again.
 
+**Coverage difference.** On the Device Owner path the VPN is stopped, so the bundled blocklist,
+the DoH-endpoint blocking and the YouTube pinning do **not** run. Cloudflare for Families blocks
+adult domains and locks Google/Bing SafeSearch, but it does not reliably force YouTube Restricted
+Mode and a browser with its own encrypted DNS can still bypass it. The content monitor (Hard Block)
+keeps working on both paths and still catches explicit YouTube titles, captions and posts once the
+user has granted that scope.
+
 The platform call blocks while it performs a connectivity check, so it always runs on
 `Dispatchers.IO`, never on the main thread.
 
@@ -160,8 +196,11 @@ The platform call blocks while it performs a connectivity check, so it always ru
   bypass the system resolver.
 - It does not see browsing history and cannot report what was blocked.
 
-In short: a strong speed bump for the impulse, not a content filter. The in-app disclosure says this
-in both English and Arabic before the shield is enabled.
+In short: with Hard Block on, the Shield is a real content filter for the domains it knows,
+plus an immediate full-screen stop on any page the accessibility monitor can read. It is still
+not unbreakable: a site that is not on the list, or adult content served from a general-purpose
+domain, can load. The in-app disclosure says so in both English and Arabic before the shield is
+enabled.
 
 ### Resolver details
 

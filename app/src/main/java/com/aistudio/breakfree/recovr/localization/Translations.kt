@@ -35,11 +35,10 @@ object Translations {
         "next_milestone" to Triple("Next Milestone", "الهدف القادم", "Prochaine étape"),
         "longest_streak" to Triple("Personal Best", "أطول سلسلة", "Meilleur record"),
         "grace_saves" to Triple("Grace Period Saves", "تراجعات الوعي الناجحة", "Sauvetages par période de grâce"),
-        "sos_sessions" to Triple("SOS Completed", "جلسات SOS المكتملة", "Sessions SOS terminées"),
+        "pause_card_title" to Triple("Take 10 Minutes", "خذ 10 دقائق", "Prenez 10 minutes"),
+        "pause_card_desc" to Triple("Pause before the urge becomes a relapse.", "توقف قبل أن تتحول الرغبة إلى انتكاسة.", "Faites une pause avant que l'envie ne devienne rechute."),
         "badges_title" to Triple("Milestones & Badges", "الأوسمة والإنجازات", "Étapes & badges"),
         "badges_unlocked" to Triple("Unlocked", "تم تحقيقها", "Débloqués"),
-        "emergency_sos_btn" to Triple("EMERGENCY SOS", "طوارئ SOS", "SOS URGENCE"),
-        "sos_subtext" to Triple("Breathe & conquer the urge right now", "تنفس واكسر حدة الرغبة فوراً", "Respirez et surmontez l'envie maintenant"),
         "simulate_grace_btn" to Triple("Simulate 120s Grace Period", "تجربة فترة السماح (120 ثانية)", "Simuler 120 s de grâce"),
         "reset_streak" to Triple("Reset Streak / Relapse", "تصفير العداد / تسجيل انتكاسة", "Réinitialiser / Rechute"),
         "adjust_start_date" to Triple("Adjust Start Timestamp", "تعديل تاريخ البداية", "Ajuster la date de début"),
@@ -229,6 +228,19 @@ object Translations {
         "shield_title" to Triple("Smart Shield & Protection", "درع الحماية والمراقبة الذكية", "Bouclier intelligent & protection"),
         "strict_guard_mode" to Triple("Strict Guard Mode", "نمط الحماية الصارم", "Mode protection stricte"),
         "strict_guard_desc" to Triple("Watch the address bar and visible text of browsers, and of the social apps you allow, on this device only", "فحص شريط العنوان والنص الظاهر في المتصفحات، وفي تطبيقات التواصل التي تسمح بها، على جهازك فقط", "Surveille la barre d'adresse et le texte visible des navigateurs et des applications sociales autorisées, sur cet appareil uniquement"),
+        "hard_block_toggle" to Triple("Hard Block", "الحجب الصارم", "Blocage strict"),
+        "hard_block_desc" to Triple("Cover the page and send you home the instant explicit content appears, instead of only showing a reminder", "غطِّ الصفحة وأعِدك إلى الشاشة الرئيسية فور ظهور محتوى صريح، بدلاً من عرض تذكير فقط", "Couvre la page et te ramène à l'écran d'accueil dès qu'un contenu explicite apparaît, au lieu d'afficher seulement un rappel"),
+        "safe_search_toggle" to Triple("Force SafeSearch", "فرض البحث الآمن", "Forcer la recherche sécurisée"),
+        "safe_search_desc" to Triple("Pin Google, Bing, DuckDuckGo and YouTube to their filtered frontends at the DNS level", "ثبّت غوغل وبينغ وDuckDuckGo ويوتيوب على واجهات البحث الآمن المفلترة على مستوى DNS", "Épingle Google, Bing, DuckDuckGo et YouTube à leurs interfaces SafeSearch filtrées au niveau DNS"),
+
+        // Hard block screen
+        "block_title" to Triple("Blocked. This is the moment that matters.", "تم الحجب. هذه هي اللحظة التي تُحدث الفرق.", "Bloqué. C'est le moment qui compte."),
+        "block_body" to Triple("The Shield stopped an explicit page before it loaded. Nothing was saved and nothing was watched. Breathe with the circle, then step back.", "أوقف الدرع صفحة صريحة قبل تحميلها. لم يُحفظ شيء ولم يُشاهد شيء. تنفّس مع الدائرة ثم تراجع.", "Le Bouclier a arrêté une page explicite avant son chargement. Rien n'a été enregistré ni regardé. Respirez avec le cercle, puis reculez."),
+        "block_footer" to Triple("Opening it again will be blocked again.", "إعادة فتحه ستُحجب مرة أخرى.", "La rouvrir sera de nouveau bloqué."),
+        "block_step_back" to Triple("I'm stepping back", "سأتراجع الآن", "Je recule"),
+        "block_breathe" to Triple("Breathe with the circle", "تنفّس مع الدائرة", "Respirez avec le cercle"),
+        "block_breathe_word" to Triple("Breathe", "تنفّس", "Respirez"),
+        "block_ready" to Triple("Ready. Step back.", "جاهز. تراجع.", "Prêt. Reculez."),
         "guard_apps_consent_title" to Triple("Protect social apps too", "احمِ تطبيقات التواصل أيضاً", "Protéger aussi les apps sociales"),
         "guard_apps_consent_body" to Triple(
             "Extend your Shield to YouTube, X, Instagram, TikTok, Facebook and Reddit. It reads their visible text on this device only, so explicit titles, captions and posts get the same step-back reminder.",
@@ -252,9 +264,14 @@ object Translations {
         ),
         "dns_shield_title" to Triple("DNS Shield", "درع DNS", "Bouclier DNS"),
         "dns_shield_body" to Triple(
-            "Blocks adult domains system-wide through Cloudflare for Families, before any app can load them. It works even when the content monitor is off.",
-            "يحجب المواقع الإباحية على مستوى النظام عبر Cloudflare for Families، قبل أن يتمكن أي تطبيق من تحميلها. يعمل حتى عندما يكون درع المراقبة متوقفاً.",
-            "Bloque les domaines adultes à l'échelle du système via Cloudflare for Families, avant que toute app puisse les charger. Fonctionne même si le moniteur de contenu est désactivé."
+            "Blocks adult domains system-wide before any app can load them: a bundled list of tens of thousands of sites, Cloudflare for Families, and forced SafeSearch. It works even when the content monitor is off.",
+            "يحجب المواقع الإباحية على مستوى النظام قبل أن يتمكن أي تطبيق من تحميلها: قائمة مدمجة تضم عشرات الآلاف من المواقع، إضافة إلى Cloudflare for Families والبحث الآمن الإجباري. يعمل حتى عندما يكون درع المراقبة متوقفاً.",
+            "Bloque les domaines adultes à l'échelle du système avant que toute app puisse les charger : une liste intégrée de dizaines de milliers de sites, Cloudflare for Families et la recherche sécurisée forcée. Fonctionne même si le moniteur de contenu est désactivé."
+        ),
+        "dns_shield_coverage" to Triple(
+            "{count} adult domains blocked · SafeSearch forced",
+            "{count} نطاق إباحي محجوب · البحث الآمن مفروض",
+            "{count} domaines adultes bloqués · recherche sécurisée forcée"
         ),
         "dns_shield_privacy" to Triple(
             "DNS lookups go to Cloudflare, not to BreakFree. Page content is never sent.",
@@ -690,16 +707,12 @@ object Translations {
         // Daily Mood
         // (already covered)
 
-        // Settings (cont.)
-        "settings_theme" to Triple("Theme", "المظهر", "Thème"),
-
         // Missing advanced entries (recovered from clone, translated to French)
         "ai_offline_note" to Triple("Offline guidance — not personalised", "إرشاد عام — ليس رداً مخصصاً", "Conseils hors ligne — non personnalisés"),
         "ai_thinking" to Triple("Composing guidance…", "المرشد يجهّز نصيحة…", "Rédaction des conseils…"),
         "badges_locked" to Triple("Locked", "مقفل", "Verrouillé"),
         "badges_progress" to Triple("unlocked", "مُحقق", "débloqué"),
         "badges_unlocked_label" to Triple("Unlocked", "مُحقق", "Débloqué"),
-        "breathing_sos_chip" to Triple("4-7-8 Breathing SOS", "تنفس 4-7-8 العاجل", "SOS respiration 4-7-8"),
         "buffer_label" to Triple("120s buffer", "نافذة 120 ثانية", "Tampon de 120 s"),
         "check_in_short" to Triple("Check in", "تسجيل", "Bilan"),
         "community_brotherhood" to Triple("Anonymous support", "دعم مجهول", "Soutien anonyme"),
@@ -712,6 +725,9 @@ object Translations {
         "do_owner_active_title" to Triple("Device Owner is active", "وضع مالك الجهاز مفعّل", "Le propriétaire de l'appareil est actif"),
         "do_pc_note" to Triple("The output must say Success. Reopen BreakFree afterwards: the 90-day clock starts and the uninstall button is disabled.", "يجب أن تكون النتيجة Success. أعد فتح تعافي بعدها: تبدأ الـ 90 يوماً ويُعطّل زر الحذف.", "Le résultat doit indiquer Success. Rouvrez BreakFree ensuite : l'horloge de 90 jours démarre et le bouton de désinstallation est désactivé."),
         "do_pc_title" to Triple("Option 1 — From a computer", "الخيار 1 — من الكمبيوتر", "Option 1 — Depuis un ordinateur"),
+        "do_pc_step1" to Triple("Factory-reset the phone and do not sign in to a Google account.", "أعد ضبط الهاتف إلى المصنع ولا تسجّل الدخول إلى حساب Google.", "Réinitialisez le téléphone et ne vous connectez pas à un compte Google."),
+        "do_pc_step2" to Triple("Turn on Developer options and USB debugging, then connect the phone to a computer with adb installed.", "فعّل خيارات المطوّر وتصحيح USB، ثم اربط الهاتف بكمبيوتر مثبّت عليه adb.", "Activez les options pour développeurs et le débogage USB, puis branchez le téléphone à un ordinateur avec adb."),
+        "do_pc_step3" to Triple("Run the command below on that computer.", "نفّذ الأمر أدناه على ذلك الكمبيوتر.", "Exécutez la commande ci-dessous sur cet ordinateur."),
         "do_qr_checksum" to Triple("APK SHA-256 (must match the file at the link):\n%hash%", "بصمة APK SHA-256 (يجب أن تطابق الملف على الرابط):\n%hash%", "SHA-256 de l'APK (doit correspondre au fichier du lien) :\n%hash%"),
         "do_qr_failed" to Triple("Could not read this APK's checksum.", "تعذّرت قراءة بصمة هذا الملف.", "Impossible de lire la somme de contrôle de cet APK."),
         "do_qr_generate" to Triple("Generate QR", "إنشاء الرمز", "Générer le QR"),
@@ -720,6 +736,10 @@ object Translations {
         "do_qr_no_account" to Triple("Do not sign in to a Google account during setup — Android refuses Device Owner when an account exists.", "لا تسجّل الدخول إلى حساب جوجل أثناء الإعداد — يرفض أندرويد وضع مالك الجهاز عند وجود حساب.", "Ne vous connectez pas à un compte Google pendant la configuration — Android refuse le propriétaire de l'appareil si un compte existe."),
         "do_qr_note" to Triple("The QR is built from that link and the SHA-256 of the BreakFree installed on this phone. Host that exact file, or provisioning will fail.", "يُبنى الرمز من الرابط وبصمة SHA-256 لنسخة تعافي المثبتة على هذا الهاتف. استضف هذا الملف نفسه وإلا سيفشل الإعداد.", "Le QR est construit à partir de ce lien et du SHA-256 de BreakFree installé sur ce téléphone. Hébergez ce fichier exact, sinon le provisionnement échouera."),
         "do_qr_title" to Triple("Option 2 — QR setup, no computer", "الخيار 2 — إعداد عبر رمز QR بدون كمبيوتر", "Option 2 — Configuration par QR, sans ordinateur"),
+        "do_qr_step1" to Triple("Back up the phone: this option factory-resets it.", "انسخ بيانات الهاتف: هذا الخيار يعيد ضبطه من المصنع.", "Sauvegardez le téléphone : cette option le réinitialise."),
+        "do_qr_step2" to Triple("After the reset, tap the welcome screen six times to open QR provisioning. Do not add a Google account.", "بعد إعادة الضبط، اضغط على شاشة الترحيب ست مرات لفتح إعداد QR. لا تضف حساب Google.", "Après la réinitialisation, touchez six fois l'écran d'accueil pour ouvrir le provisionnement QR. N'ajoutez pas de compte Google."),
+        "do_qr_step3" to Triple("Paste a public HTTPS link to this exact APK below, then generate the QR code.", "الصق رابط HTTPS عاماً لهذا الملف نفسه أدناه، ثم أنشئ رمز QR.", "Collez ci-dessous un lien HTTPS public vers cet APK exact, puis générez le QR code."),
+        "do_qr_step4" to Triple("Scan that QR code with the phone's welcome screen to finish provisioning.", "امسح رمز QR من شاشة الترحيب على الهاتف لإكمال الإعداد.", "Scannez ce QR depuis l'écran d'accueil du téléphone pour terminer la configuration."),
         "do_qr_warning" to Triple("This option factory-resets the phone: everything on it is erased. Back up anything you need first.", "هذا الخيار يعيد ضبط الهاتف من المصنع: تُمحى كل بياناته. انسخ ما تحتاجه أولاً.", "Cette option réinitialise le téléphone aux paramètres d'usine : tout est effacé. Sauvegardez d'abord ce dont vous avez besoin."),
         "do_setup_intro" to Triple(
             "This is optional and stronger than the 90-day administrator lock. It needs one extra setup step, because Android only lets an app block its own uninstall when it is the phone's Device Owner.\n\nAfter setup the 90 days start when BreakFree first opens, and the lock releases itself when they end.",
@@ -793,7 +813,6 @@ object Translations {
         "pause_notif_title" to Triple("BreakFree", "BreakFree", "BreakFree"),
         "pause_notif_channel" to Triple("Pause reminders", "تذكيرات المهلة", "Rappels de la pause"),
         "pause_notif_channel_desc" to Triple("Gentle reminders during a ten-minute pause.", "تذكيرات لطيفة خلال مهلة العشر دقائق.", "Rappels doux pendant une pause de dix minutes."),
-        "sos_pause_btn" to Triple("Give me 10 minutes", "أعطني 10 دقائق", "Donnez-moi 10 minutes"),
         "urges_surfed" to Triple("Urges surfed", "رغبات تجاوزتها", "Envies surmontées"),
         "rewire_title" to Triple("Rewire 30", "إعادة برمجة 30", "Rewire 30"),
         "rewire_prev" to Triple("Prev", "السابق", "Préc."),

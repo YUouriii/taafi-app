@@ -10,7 +10,6 @@ package com.aistudio.breakfree.recovr.model
 data class StreakSummary(
     val days: Long,
     val longestStreakSeconds: Long,
-    val gracePeriodSavesCount: Int,
     val sosCompletedCount: Int,
     val relapsesCount: Int,
     val recoveryPhase: RecoveryPhase,
@@ -21,7 +20,6 @@ data class StreakSummary(
         fun from(state: StreakState): StreakSummary = StreakSummary(
             days = state.days,
             longestStreakSeconds = state.longestStreakSeconds,
-            gracePeriodSavesCount = state.gracePeriodSavesCount,
             sosCompletedCount = state.sosCompletedCount,
             relapsesCount = state.relapsesCount,
             recoveryPhase = state.recoveryPhase,

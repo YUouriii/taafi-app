@@ -110,6 +110,7 @@ class DnsFilterVpnService : VpnService() {
     private var reader: Thread? = null
     private val workers = Executors.newFixedThreadPool(4)
     private val writeLock = Any()
+    private val preferences by lazy { MonitoringPreferences(this) }
 
     @Volatile
     private var active = false
@@ -118,6 +119,16 @@ class DnsFilterVpnService : VpnService() {
         super.onCreate()
         GuardForegroundService.createChannel(this)
         createNotificationChannel() // keep the legacy dns_shield channel for compat
+
+        // The bundled list has tens of thousands of domains; parse it off the main
+        // thread. Until it is ready the brand-label layer still blocks the obvious names.
+        thread(name = "blocklist-loader", isDaemon = true) {
+            try {
+                if (!DnsBlocklist.isLoaded) DnsBlocklist.load(this)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not prepare the domain blocklist", e)
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -211,6 +222,26 @@ class DnsFilterVpnService : VpnService() {
         if (DnsBlocklist.isBlocked(query.host)) {
             write(output, DnsPacket.buildNxDomain(query, packet))
             return
+        }
+
+        // Pin search engines to their SafeSearch frontend. The address is resolved at
+        // runtime, so a provider changing its frontend IP cannot silently disable this.
+        val safeTarget = if (preferences.safeSearchEnabled) SafeSearchDns.targetFor(query.host) else null
+        if (safeTarget != null) {
+            if (query.questionType == 1 || query.questionType == 28) {
+                val safeAnswer = resolve(DnsPacket.buildQuery(safeTarget, query.questionType, query.id))
+                val addresses = safeAnswer?.let { DnsPacket.extractAddresses(it, query.questionType) }
+                    ?: emptyList()
+                if (addresses.isNotEmpty()) {
+                    write(output, DnsPacket.buildAddressResponse(query, packet, addresses))
+                    return
+                }
+            } else {
+                // An HTTPS/SVCB record would hand the client the unfiltered address
+                // hints; answer "no such record" so it falls back to the pinned A/AAAA.
+                write(output, DnsPacket.buildError(query, packet, 0))
+                return
+            }
         }
 
         val answer = resolve(query.payload(packet))

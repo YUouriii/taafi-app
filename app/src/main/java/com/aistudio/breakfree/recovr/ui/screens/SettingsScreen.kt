@@ -117,7 +117,6 @@ fun SettingsScreen(
     val currentUser by viewModel.currentUser.collectAsState()
     val streakSummary by viewModel.streakSummary.collectAsState()
     val isServiceConnected by MonitoringManager.isServiceConnected.collectAsState()
-    val showSetDateDialog by viewModel.showSetDateDialog.collectAsState()
     val showResetConfirmationDialog by viewModel.showResetConfirmationDialog.collectAsState()
 
     var notificationsAllowed by remember {
@@ -649,14 +648,6 @@ fun SettingsScreen(
             item {
                 SoftCard(contentPadding = 8.dp) {
                     SettingRow(
-                        iconType = CostumeIconType.CALENDAR,
-                        title = Translations.t("adjust_start_date", language),
-                        subtitle = "${streakSummary.days} " + Translations.t("days", language),
-                        onClick = { viewModel.showSetDateDialog(true) },
-                        trailing = { ArrowAffordance() }
-                    )
-                    SoftDivider(modifier = Modifier.padding(horizontal = 12.dp))
-                    SettingRow(
                         iconType = CostumeIconType.DELETE,
                         title = Translations.t("reset_streak", language),
                         subtitle = Translations.t("settings_data_desc", language),
@@ -813,65 +804,6 @@ fun SettingsScreen(
                 showDeviceOwnerDialog = true
             },
             onDismiss = { showActiveLockDialog = false }
-        )
-    }
-
-    // Adjust start date
-    if (showSetDateDialog) {
-        var daysInput by remember { mutableStateOf("${streakSummary.days}") }
-        AlertDialog(
-            onDismissRequest = { viewModel.showSetDateDialog(false) },
-            title = {
-                Text(
-                    text = Translations.t("adjust_start_date", language),
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column {
-                    Text(
-                        text = when (language) {
-                            AppLanguage.ARABIC -> "أدخل عدد الأيام النظيفة التي حققتها:"
-                            AppLanguage.FRENCH -> "Saisissez le nombre de jours propres déjà accomplis :"
-                            else -> "Enter how many clean days you have already achieved:"
-                        },
-                        color = TextSecondary,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = daysInput,
-                        onValueChange = { daysInput = it.filter { ch -> ch.isDigit() } },
-                        label = { Text(Translations.t("days", language)) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val num = daysInput.toIntOrNull() ?: 0
-                        viewModel.setCustomCleanDays(num)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = GreenCalm,
-                        contentColor = com.aistudio.breakfree.recovr.ui.theme.OnGreenCalm
-                    ),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text(text = if (language == AppLanguage.ARABIC) "حفظ" else if (language == AppLanguage.FRENCH) "Enregistrer" else "Save")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.showSetDateDialog(false) }) {
-                    Text(text = Translations.t("close", language), color = TextSecondary)
-                }
-            },
-            containerColor = BlackElevated,
-            titleContentColor = TextPrimary
         )
     }
 

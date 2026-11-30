@@ -17,7 +17,7 @@ data class Badge(
 )
 
 object BadgesRepository {
-    fun getAllBadges(streakDays: Long, graceSaves: Int, sosCompleted: Int): List<Badge> {
+    fun getAllBadges(streakDays: Long): List<Badge> {
         return listOf(
             Badge(
                 id = "spark",
@@ -102,30 +102,6 @@ object BadgesRepository {
                 costumeType = CostumeIconType.CROWN,
                 requiredDays = 90,
                 unlocked = streakDays >= 90
-            ),
-            Badge(
-                id = "grace_warrior",
-                titleEn = "Mindful Reversal",
-                titleAr = "محارب اليقظة",
-                titleFr = "Guerrier conscient",
-                descriptionEn = "Defeated urge in the 120s Grace Period and stepped back.",
-                descriptionAr = "الانتصار على الرغبة والتراجع الواعي خلال فترة السماح 120 ثانية.",
-                descriptionFr = "Envie vaincue pendant la période de grâce de 120 s et recul effectué.",
-                costumeType = CostumeIconType.TIMER,
-                isSpecial = true,
-                unlocked = graceSaves >= 1
-            ),
-            Badge(
-                id = "zen_breather",
-                titleEn = "Zen Anchor",
-                titleAr = "مرساة السكينة",
-                titleFr = "Ancre zen",
-                descriptionEn = "Successfully grounded mind through SOS breathing session.",
-                descriptionAr = "تهدئة الجهاز العصبي والرسو في السكينة عبر تمرين SOS.",
-                descriptionFr = "Esprit ancré avec succès via une session de respiration SOS.",
-                costumeType = CostumeIconType.WAVE,
-                isSpecial = true,
-                unlocked = sosCompleted >= 1
             )
         )
     }

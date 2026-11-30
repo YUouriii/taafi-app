@@ -32,7 +32,7 @@ object OfflineCounselor {
 2. **صدمة الماء البارد:** اذهب إلى المغسلة واغسل وجهك ورقبتك بماء مثلج لتفعيل رد الفعل العصبي المهدئ.
 3. **غيّر المكان والوضعية فوراً:** اترك الهاتف في غرفة أخرى واخرج للمشي أو إلى مكان به ناس.
 
-أنت أقوى بكثير من نبضة دوبامين زائفة. اضغط على زر **طوارئ SOS** للبدء في تمرين التنفس فوراً!
+أنت أقوى بكثير من نبضة دوبامين زائفة. اضغط على زر **خذ 10 دقائق** في الرئيسية لتبدأ وقفة هادئة!
                     """.trimIndent()
                 }
 
@@ -111,7 +111,7 @@ You currently hold **$cleanDays days** of clean healing. Every single minute you
 2. **Cold Water Shock:** Splash cold water on your face and wrists. It triggers the mammalian dive reflex, instantly lowering heart rate and soothing adrenaline.
 3. **Change the Physical Room:** Leave the room, leave your phone behind, and walk into an open or public space.
 
-You have already conquered worse than this. Tap the **EMERGENCY SOS** button above to start guided breathing immediately!
+You have already conquered worse than this. Tap **Take 10 Minutes** on the Home tab to start a calm pause!
                     """.trimIndent()
                 }
 

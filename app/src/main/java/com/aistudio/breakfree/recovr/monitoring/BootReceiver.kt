@@ -21,6 +21,9 @@ class BootReceiver : BroadcastReceiver() {
             intent.action != "android.intent.action.QUICKBOOT_POWERON"
         ) return
         Log.i("BootReceiver", "Boot completed; starting protection services")
+        if (!UninstallLock.releaseIfDue(context)) {
+            UninstallLock.ensureDeviceOwnerCommitment(context)
+        }
         // Upgrade safety net: an install of v1.2 with Stealth Mode on could leave
         // MainActivity disabled; make sure a launcher entry exists after a reboot too.
         com.aistudio.breakfree.recovr.stealth.StealthManager.syncStealthIdentity(context)

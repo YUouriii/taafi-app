@@ -44,7 +44,6 @@ data class UserProfile(
     val displayName: String = "",
     val cleanSinceTimestamp: Long = 0L,
     val longestStreakSeconds: Long = 0L,
-    val gracePeriodSavesCount: Int = 0,
     val sosCompletedCount: Int = 0,
     val relapsesCount: Int = 0,
     @ServerTimestamp val createdAt: Timestamp? = null,

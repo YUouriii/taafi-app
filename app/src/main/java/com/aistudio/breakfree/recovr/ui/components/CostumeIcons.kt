@@ -102,7 +102,7 @@ enum class CostumeIconType {
     HEART,          // Care / support
 
     // Utility
-    ALERT,          // Emergency / SOS
+    ALERT,          // Urgency / warning
     FIST,           // Brotherhood / fist bump
     LOCKED,         // Locked achievement
     CHECK,          // Confirmed

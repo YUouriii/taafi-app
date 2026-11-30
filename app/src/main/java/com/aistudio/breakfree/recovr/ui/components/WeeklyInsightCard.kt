@@ -31,7 +31,6 @@ import com.aistudio.breakfree.recovr.ui.theme.WhiteSubtleBorder
 @Composable
 fun WeeklyInsightCard(
     daysCleanThisWeek: Long,
-    urgesSurvivedThisWeek: Int,
     checkInsThisWeek: Int,
     language: com.aistudio.breakfree.recovr.model.AppLanguage,
     onDismiss: () -> Unit
@@ -69,7 +68,6 @@ fun WeeklyInsightCard(
             Text(
                 text = Translations.t("weekly_insight_summary", language)
                     .replace("{days}", daysCleanThisWeek.toString())
-                    .replace("{urges}", urgesSurvivedThisWeek.toString())
                     .replace("{checkins}", checkInsThisWeek.toString()),
                 color = TextPrimary,
                 fontSize = 14.sp,

@@ -6,7 +6,6 @@ data class StreakState(
     val currentTimestamp: Long = System.currentTimeMillis(),
     val longestStreakSeconds: Long = 0L,
     val relapsesCount: Int = 0,
-    val gracePeriodSavesCount: Int = 0,
     val sosCompletedCount: Int = 0
 ) {
     val totalSecondsClean: Long
@@ -32,21 +31,18 @@ data class StreakState(
      * - Days 15-30: 51 - 75% (Neural rewiring & urge peak flattening)
      * - Days 31-90: 76 - 95% (Prefrontal cortex executive control restoration)
      * - Days 90+: 96 - 100% (Substantial neural liberation & mastery)
-     * Plus bonus points for grace period mindful reversals (up to +5%)
      */
     val dopamineRecoveryScore: Int
         get() {
             val daysFloat = totalSecondsClean.toFloat() / 86400f
-            val baseScore = when {
+            return when {
                 daysFloat <= 0f -> 0
                 daysFloat < 7f -> (daysFloat / 7f * 25f).toInt()
                 daysFloat < 14f -> (25f + (daysFloat - 7f) / 7f * 25f).toInt()
                 daysFloat < 30f -> (50f + (daysFloat - 14f) / 16f * 25f).toInt()
                 daysFloat < 90f -> (75f + (daysFloat - 30f) / 60f * 20f).toInt()
-                else -> 95 + minOf(5, ((daysFloat - 90f) / 30f * 5f).toInt())
+                else -> minOf(100, 95 + ((daysFloat - 90f) / 30f * 5f).toInt())
             }
-            val bonusFromSaves = minOf(5, gracePeriodSavesCount)
-            return minOf(100, baseScore + bonusFromSaves)
         }
 
     val recoveryPhase: RecoveryPhase

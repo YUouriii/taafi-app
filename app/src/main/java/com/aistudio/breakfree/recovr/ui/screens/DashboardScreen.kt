@@ -40,7 +40,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aistudio.breakfree.recovr.BuildConfig
 import com.aistudio.breakfree.recovr.localization.Translations
 import com.aistudio.breakfree.recovr.stealth.StealthManager
 import com.aistudio.breakfree.recovr.model.Badge
@@ -54,26 +53,19 @@ import com.aistudio.breakfree.recovr.ui.components.CostumeEmoji
 import com.aistudio.breakfree.recovr.ui.components.CostumeIconType
 import com.aistudio.breakfree.recovr.ui.components.DailyCheckInDialog
 import com.aistudio.breakfree.recovr.ui.components.DailyCheckInProgressCard
-import com.aistudio.breakfree.recovr.ui.components.GracePeriodOverlay
 import com.aistudio.breakfree.recovr.ui.components.IconTile
 import com.aistudio.breakfree.recovr.ui.components.Pill
 import com.aistudio.breakfree.recovr.ui.components.ScreenGutter
 import com.aistudio.breakfree.recovr.ui.components.SectionHeader
 import com.aistudio.breakfree.recovr.ui.components.SoftCard
-import com.aistudio.breakfree.recovr.ui.components.SosChip
 import com.aistudio.breakfree.recovr.ui.components.StreakProgressRing
 import com.aistudio.breakfree.recovr.ui.components.RewireLessonCard
 import com.aistudio.breakfree.recovr.ui.components.WeeklyInsightCard
 import com.aistudio.breakfree.recovr.ui.components.headingTracking
-import com.aistudio.breakfree.recovr.ui.components.rememberOverlayPermissionGranted
-import com.aistudio.breakfree.recovr.ui.theme.AuroraTeal
 import com.aistudio.breakfree.recovr.ui.theme.BlackElevated
-import com.aistudio.breakfree.recovr.ui.theme.DangerRed
-import com.aistudio.breakfree.recovr.ui.theme.DangerRedDark
 import com.aistudio.breakfree.recovr.ui.theme.GreenCalm
 import com.aistudio.breakfree.recovr.ui.theme.GreenCalmContainer
 import com.aistudio.breakfree.recovr.ui.theme.GreenCalmLight
-import com.aistudio.breakfree.recovr.ui.theme.OnDanger
 import com.aistudio.breakfree.recovr.ui.theme.SoftGold
 import com.aistudio.breakfree.recovr.ui.theme.TextMuted
 import com.aistudio.breakfree.recovr.ui.theme.TextPrimary
@@ -89,7 +81,6 @@ fun DashboardScreen(
     // The summary changes once a day, not once a second: collecting it here keeps the
     // per-second countdown from recomposing the whole dashboard.
     val streakSummary by viewModel.streakSummary.collectAsState()
-    val gracePeriodState by viewModel.gracePeriodState.collectAsState()
     val currentUser by viewModel.currentUser.collectAsState()
     val dailyCheckIns by viewModel.dailyCheckIns.collectAsState()
     val isCheckInDialogOpen by viewModel.isCheckInDialogOpen.collectAsState()
@@ -134,24 +125,12 @@ fun DashboardScreen(
         return
     }
 
-    val showVictoryDialog by viewModel.showVictoryDialog.collectAsState()
-    val showRelapseDialog by viewModel.showRelapseDialog.collectAsState()
-    val urgesSurvived by viewModel.urgesSurvived.collectAsState()
-
     // Keyed on the list so the dialog always edits the current entry rather than a
     // stale snapshot captured before the last save.
     val todayCheckIn = remember(dailyCheckIns) { viewModel.getTodayCheckIn() }
 
-    // Whether the floating reminder can be drawn at all; decides which of the two
-    // reminder cards is used (never both).
-    val overlayGranted = rememberOverlayPermissionGranted()
-
-    val badges = remember(streakSummary.days, streakSummary.gracePeriodSavesCount, streakSummary.sosCompletedCount) {
-        BadgesRepository.getAllBadges(
-            streakDays = streakSummary.days,
-            graceSaves = streakSummary.gracePeriodSavesCount,
-            sosCompleted = streakSummary.sosCompletedCount
-        )
+    val badges = remember(streakSummary.days) {
+        BadgesRepository.getAllBadges(streakDays = streakSummary.days)
     }
 
     val displayName = remember(currentUser) {
@@ -163,8 +142,7 @@ fun DashboardScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             HomeHeader(
                 language = language,
-                displayName = displayName,
-                onSosClick = { viewModel.openSosModal() }
+                displayName = displayName
             )
 
             LazyColumn(
@@ -177,29 +155,9 @@ fun DashboardScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Live 120s step-back warning. Only inline when the floating reminder
-                // cannot be drawn: with the overlay permission granted the same card is
-                // already on screen above every app, and two of them would just be noise.
-                if (gracePeriodState.isGraceActive && !overlayGranted) {
-                    item {
-                        GracePeriodOverlay(
-                            gracePeriodState = gracePeriodState,
-                            language = language
-                        )
-                    }
-                }
-
                 // The hero: one card that answers "how long have I been free?"
                 item {
                     LiveStreakProgressRing(viewModel = viewModel, language = language)
-                }
-
-                // Emergency SOS
-                item {
-                    EmergencySosCard(
-                        language = language,
-                        onSosClicked = { viewModel.openSosModal() }
-                    )
                 }
 
                 // Daily mood & urge tracking
@@ -232,7 +190,6 @@ fun DashboardScreen(
                     item {
                         WeeklyInsightCard(
                             daysCleanThisWeek = streakSummary.days.coerceAtMost(7),
-                            urgesSurvivedThisWeek = urgesSurvived,
                             checkInsThisWeek = checkInsThisWeek,
                             language = language,
                             onDismiss = { viewModel.dismissInsightCard(weekStartMs) }
@@ -247,20 +204,8 @@ fun DashboardScreen(
                 item {
                     QuickStatsGrid(
                         language = language,
-                        streakSummary = streakSummary,
-                        urgesSurvived = urgesSurvived
+                        streakSummary = streakSummary
                     )
-                }
-
-                // Developer-only preview of the step-back window. It fabricates a
-                // detection, so it must never appear in a release build.
-                if (BuildConfig.DEBUG) {
-                    item {
-                        DebugGraceCard(
-                            language = language,
-                            onSimulate = { viewModel.simulateGracePeriod() }
-                        )
-                    }
                 }
 
                 // Badges
@@ -314,99 +259,15 @@ fun DashboardScreen(
         )
     }
 
-    // Victory: the user stepped back inside the grace window
-    if (showVictoryDialog) {
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissVictoryDialog() },
-            icon = {
-                CostumeBadge(
-                    type = CostumeIconType.SHIELD_CHECK,
-                    size = 46.dp,
-                    isGlowing = true,
-                    isCalmGreen = true,
-                    isFilled = true
-                )
-            },
-            title = {
-                Text(
-                    text = Translations.t("grace_victory_title", language),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
-                )
-            },
-            text = {
-                Text(
-                    text = Translations.t("grace_victory_msg", language),
-                    color = TextSecondary,
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { viewModel.dismissVictoryDialog() }) {
-                    Text(
-                        text = Translations.t("continue_journey", language),
-                        color = GreenCalmLight,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            containerColor = BlackElevated,
-            titleContentColor = TextPrimary
-        )
-    }
-
-    // Honest relapse acknowledgement
-    if (showRelapseDialog) {
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissRelapseDialog() },
-            icon = {
-                CostumeBadge(
-                    type = CostumeIconType.SPROUT,
-                    size = 46.dp,
-                    isCalmGreen = true,
-                    isFilled = true
-                )
-            },
-            title = {
-                Text(
-                    text = Translations.t("grace_relapse_title", language),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
-                )
-            },
-            text = {
-                Text(
-                    text = Translations.t("grace_relapse_msg", language),
-                    color = TextSecondary,
-                    fontSize = 14.sp,
-                    lineHeight = 21.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { viewModel.dismissRelapseDialog() }) {
-                    Text(
-                        text = Translations.t("close", language),
-                        color = GreenCalmLight,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            containerColor = BlackElevated,
-            titleContentColor = TextPrimary
-        )
-    }
 }
 
 /**
- * Home header: the app mark, a human greeting and a permanent SOS shortcut.
- * It sits outside the list so the emergency affordance is always one tap away.
+ * Home header: the app mark and a human greeting.
  */
 @Composable
 private fun HomeHeader(
     language: AppLanguage,
-    displayName: String?,
-    onSosClick: () -> Unit
+    displayName: String?
 ) {
     val greeting = Translations.t("home_greeting", language)
     val title = if (displayName != null) "$greeting, $displayName" else greeting
@@ -438,75 +299,13 @@ private fun HomeHeader(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        SosChip(onClick = onSosClick)
-    }
-}
-
-@Composable
-private fun EmergencySosCard(
-    language: AppLanguage,
-    onSosClicked: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(listOf(DangerRed, DangerRedDark)))
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(24.dp))
-            .clickable(onClick = onSosClicked)
-            .padding(horizontal = 18.dp, vertical = 16.dp)
-            .testTag("emergency_sos_button"),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.18f)),
-            contentAlignment = Alignment.Center
-        ) {
-            CostumeEmoji(
-                type = CostumeIconType.ALERT,
-                size = 21.dp,
-                tint = OnDanger
-            )
-        }
-
-        Spacer(modifier = Modifier.width(14.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = Translations.t("emergency_sos_btn", language),
-                color = OnDanger,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = headingTracking(0.6.sp)
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = Translations.t("sos_subtext", language),
-                color = OnDanger.copy(alpha = 0.86f),
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp
-            )
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        CostumeEmoji(
-            type = CostumeIconType.ARROW,
-            size = 18.dp,
-            tint = OnDanger.copy(alpha = 0.9f)
-        )
     }
 }
 
 @Composable
 private fun QuickStatsGrid(
     language: AppLanguage,
-    streakSummary: com.aistudio.breakfree.recovr.model.StreakSummary,
-    urgesSurvived: Int
+    streakSummary: com.aistudio.breakfree.recovr.model.StreakSummary
 ) {
     val phaseTitle = when (language) {
         AppLanguage.ARABIC -> streakSummary.recoveryPhase.titleAr
@@ -524,30 +323,14 @@ private fun QuickStatsGrid(
                 modifier = Modifier.weight(1f),
                 testTag = "stat_card_longest_streak"
             )
-            StatTile(
-                title = Translations.t("urges_surfed", language),
-                value = "$urgesSurvived",
-                iconType = CostumeIconType.WAVE,
-                tint = GreenCalmLight,
-                modifier = Modifier.weight(1f),
-                testTag = "stat_card_urges_surfed"
-            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            StatTile(
-                title = Translations.t("sos_sessions", language),
-                value = "${streakSummary.sosCompletedCount}",
-                iconType = CostumeIconType.MEDITATION,
-                tint = AuroraTeal,
-                modifier = Modifier.weight(1f),
-                testTag = "stat_card_sos_sessions"
-            )
             StatTile(
                 title = Translations.t("current_phase", language),
                 value = phaseTitle,
                 iconType = streakSummary.recoveryPhase.costumeType,
                 tint = SoftGold,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 testTag = "stat_card_current_phase",
                 valueSize = 13.sp
             )
@@ -659,53 +442,6 @@ private fun BadgeShowcaseCard(
             color = if (unlocked) GreenCalmLight else TextMuted,
             icon = if (unlocked) CostumeIconType.CHECK else CostumeIconType.LOCKED
         )
-    }
-}
-
-@Composable
-private fun DebugGraceCard(
-    language: AppLanguage,
-    onSimulate: () -> Unit
-) {
-    SoftCard(contentPadding = 14.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconTile(type = CostumeIconType.TIMER, tint = SoftGold, size = 38.dp)
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = Translations.t("simulate_grace_btn", language),
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = Translations.t("simulate_grace_desc", language),
-                    color = TextMuted,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(SoftGold.copy(alpha = 0.14f))
-                .border(1.dp, SoftGold.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                .clickable(onClick = onSimulate)
-                .padding(vertical = 11.dp)
-                .testTag("simulate_grace_button"),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = if (language == AppLanguage.ARABIC) "تجربة" else if (language == AppLanguage.FRENCH) "Test" else "Test",
-                color = SoftGold,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.5.sp
-            )
-        }
     }
 }
 

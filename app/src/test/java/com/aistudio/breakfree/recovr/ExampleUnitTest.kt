@@ -2,7 +2,6 @@ package com.aistudio.breakfree.recovr
 
 import com.aistudio.breakfree.recovr.model.BadgesRepository
 import com.aistudio.breakfree.recovr.model.DailyCheckIn
-import com.aistudio.breakfree.recovr.model.GracePeriodState
 import com.aistudio.breakfree.recovr.model.StreakState
 import com.aistudio.breakfree.recovr.monitoring.ExplicitContentDetector
 import org.junit.Assert.assertEquals
@@ -19,8 +18,7 @@ class ExampleUnitTest {
 
         val state = StreakState(
             cleanSinceTimestamp = cleanSince,
-            currentTimestamp = now,
-            gracePeriodSavesCount = 2
+            currentTimestamp = now
         )
 
         assertEquals(5L, state.days)
@@ -70,28 +68,12 @@ class ExampleUnitTest {
 
     @Test
     fun testBadgesUnlock() {
-        val earlyBadges = BadgesRepository.getAllBadges(streakDays = 0, graceSaves = 0, sosCompleted = 0)
+        val earlyBadges = BadgesRepository.getAllBadges(streakDays = 0)
         val sparkBadge = earlyBadges.first { it.id == "spark" }
         assertFalse(sparkBadge.unlocked)
 
-        val weekBadges = BadgesRepository.getAllBadges(streakDays = 7, graceSaves = 1, sosCompleted = 1)
+        val weekBadges = BadgesRepository.getAllBadges(streakDays = 7)
         val fortressBadge = weekBadges.first { it.id == "fortress" }
-        val graceBadge = weekBadges.first { it.id == "grace_warrior" }
-        val zenBadge = weekBadges.first { it.id == "zen_breather" }
-
         assertTrue("7-day fortress badge should be unlocked", fortressBadge.unlocked)
-        assertTrue("Grace warrior badge should be unlocked", graceBadge.unlocked)
-        assertTrue("Zen breather badge should be unlocked", zenBadge.unlocked)
-    }
-
-    @Test
-    fun testGracePeriodState() {
-        val state = GracePeriodState(
-            isGraceActive = true,
-            remainingSeconds = 60,
-            totalSeconds = 120
-        )
-        assertEquals(0.5f, state.progress, 0.01f)
-        assertEquals("01:00", state.formattedTime)
     }
 }

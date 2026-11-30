@@ -32,7 +32,9 @@ object DnsPacket {
         val dstPort: Int,
         val dnsOffset: Int,
         val dnsLength: Int,
-        val questionEnd: Int
+        val questionEnd: Int,
+        /** QTYPE of the question (1 = A, 28 = AAAA). */
+        val questionType: Int = 1
     ) {
         /** The question section, echoed unchanged in the answer. */
         fun question(packet: ByteArray): ByteArray =
@@ -90,7 +92,8 @@ object DnsPacket {
             dstPort = dstPort,
             dnsOffset = dnsOffset,
             dnsLength = dnsLength,
-            questionEnd = questionEnd
+            questionEnd = questionEnd,
+            questionType = u16(packet, questionEnd - 4)
         )
     }
 
@@ -150,6 +153,125 @@ object DnsPacket {
         question.copyInto(payload, DNS_HEADER_SIZE)
 
         return buildResponse(query, payload)
+    }
+
+    /**
+     * Builds an answer that carries [addresses] (4-byte IPv4 or 16-byte IPv6 records) for
+     * the question in [query]. Used to pin a search engine to its SafeSearch frontend.
+     */
+    fun buildAddressResponse(
+        query: Query,
+        request: ByteArray,
+        addresses: List<ByteArray>,
+        ttl: Int = 60
+    ): ByteArray {
+        val usable = addresses.filter { it.size == 4 || it.size == 16 }
+        if (usable.isEmpty()) return buildError(query, request, 0)
+
+        val question = query.question(request)
+        var size = DNS_HEADER_SIZE + question.size
+        for (address in usable) size += 12 + address.size
+
+        val payload = ByteArray(size)
+        putU16(payload, 0, query.id)
+        putU16(payload, 2, 0x8000 or (query.flags(request) and 0x7900) or 0x0080)
+        putU16(payload, 4, 1)
+        putU16(payload, 6, usable.size)
+        putU16(payload, 8, 0)
+        putU16(payload, 10, 0)
+        question.copyInto(payload, DNS_HEADER_SIZE)
+
+        var cursor = DNS_HEADER_SIZE + question.size
+        for (address in usable) {
+            payload[cursor] = 0xC0.toByte()   // name pointer to the question at offset 12
+            payload[cursor + 1] = 0x0C
+            putU16(payload, cursor + 2, if (address.size == 16) 28 else 1)
+            putU16(payload, cursor + 4, 1)    // class IN
+            putU32(payload, cursor + 6, ttl)
+            putU16(payload, cursor + 10, address.size)
+            address.copyInto(payload, cursor + 12)
+            cursor += 12 + address.size
+        }
+
+        return buildResponse(query, payload)
+    }
+
+    /**
+     * Builds a plain A/AAAA query for [host]. The DNS shield uses this to ask the upstream
+     * resolver where a SafeSearch host lives, so no address is hard-coded in the APK.
+     */
+    fun buildQuery(host: String, type: Int = 1, id: Int = 0): ByteArray {
+        val labels = host.trim().trimEnd('.').split('.').filter { it.isNotEmpty() }
+        var nameSize = 1
+        for (label in labels) nameSize += 1 + label.length
+
+        val payload = ByteArray(DNS_HEADER_SIZE + nameSize + 4)
+        putU16(payload, 0, id)
+        putU16(payload, 2, 0x0100) // RD
+        putU16(payload, 4, 1)
+
+        var cursor = DNS_HEADER_SIZE
+        for (label in labels) {
+            val bytes = label.toByteArray(Charsets.US_ASCII)
+            payload[cursor] = bytes.size.toByte()
+            bytes.copyInto(payload, cursor + 1)
+            cursor += 1 + bytes.size
+        }
+        payload[cursor] = 0
+        cursor += 1
+        putU16(payload, cursor, type)
+        putU16(payload, cursor + 2, 1) // class IN
+        return payload
+    }
+
+    /**
+     * Returns the address records of [type] (1 = A, 28 = AAAA) from a DNS response.
+     * Compression pointers and unrelated records are skipped safely; a malformed packet
+     * yields an empty list rather than an exception.
+     */
+    fun extractAddresses(payload: ByteArray, type: Int): List<ByteArray> {
+        if (payload.size < DNS_HEADER_SIZE) return emptyList()
+        val questions = u16(payload, 4)
+        val answers = u16(payload, 6)
+
+        var position = DNS_HEADER_SIZE
+        repeat(questions) {
+            position = skipName(payload, position) ?: return emptyList()
+            position += 4
+            if (position > payload.size) return emptyList()
+        }
+
+        val result = ArrayList<ByteArray>(2)
+        repeat(answers) {
+            position = skipName(payload, position) ?: return result
+            if (position + 10 > payload.size) return result
+            val recordType = u16(payload, position)
+            val dataLength = u16(payload, position + 8)
+            val dataOffset = position + 10
+            if (dataOffset + dataLength > payload.size) return result
+            if (recordType == type &&
+                ((type == 1 && dataLength == 4) || (type == 28 && dataLength == 16))
+            ) {
+                result.add(payload.copyOfRange(dataOffset, dataOffset + dataLength))
+            }
+            position = dataOffset + dataLength
+        }
+        return result
+    }
+
+    /** Offset just past the DNS name starting at [start], following a compression pointer. */
+    private fun skipName(packet: ByteArray, start: Int): Int? {
+        var position = start
+        while (position < packet.size) {
+            val length = packet[position].toInt() and 0xFF
+            if (length == 0) return position + 1
+            if (length and 0xC0 == 0xC0) {
+                return if (position + 2 <= packet.size) position + 2 else null
+            }
+            if (length > MAX_LABEL) return null
+            position += 1 + length
+        }
+        return null
     }
 
     /**
@@ -239,5 +361,12 @@ object DnsPacket {
     private fun putU16(packet: ByteArray, offset: Int, value: Int) {
         packet[offset] = ((value shr 8) and 0xFF).toByte()
         packet[offset + 1] = (value and 0xFF).toByte()
+    }
+
+    private fun putU32(packet: ByteArray, offset: Int, value: Int) {
+        packet[offset] = ((value ushr 24) and 0xFF).toByte()
+        packet[offset + 1] = ((value ushr 16) and 0xFF).toByte()
+        packet[offset + 2] = ((value ushr 8) and 0xFF).toByte()
+        packet[offset + 3] = (value and 0xFF).toByte()
     }
 }

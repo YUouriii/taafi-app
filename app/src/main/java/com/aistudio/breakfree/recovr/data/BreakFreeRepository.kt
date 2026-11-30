@@ -9,9 +9,6 @@ import androidx.security.crypto.MasterKey
 import com.aistudio.breakfree.recovr.ai.AiProviderConfig
 import com.aistudio.breakfree.recovr.ai.AiProviderKind
 import com.aistudio.breakfree.recovr.model.DailyCheckIn
-import com.aistudio.breakfree.recovr.model.PauseGateUiState
-import com.aistudio.breakfree.recovr.model.PauseOutcome
-import com.aistudio.breakfree.recovr.model.PauseSession
 import com.aistudio.breakfree.recovr.model.StreakState
 import com.aistudio.breakfree.recovr.model.UserProfile
 import com.google.firebase.Timestamp
@@ -47,18 +44,12 @@ class BreakFreeRepository(context: Context) {
     companion object {
         private const val KEY_CLEAN_SINCE = "clean_since_timestamp"
         private const val KEY_LONGEST_STREAK = "longest_streak_seconds"
-        private const val KEY_GRACE_SAVES = "grace_saves_count"
         private const val KEY_SOS_COUNT = "sos_completed_count"
         private const val KEY_RELAPSES_COUNT = "relapses_count"
         private const val KEY_LANGUAGE = "selected_language"
         private const val KEY_COMMUNITY_CHEERED = "community_cheered_ids"
         private const val KEY_CHECK_INS_PREFIX = "checkins_json_"
         private const val KEY_PENDING_SYNC_PREFIX = "pending_sync_dates_"
-
-        // The Pause: the user's promise, the live gate, and the local session history.
-        private const val KEY_MY_PROMISE = "my_promise_text"
-        private const val KEY_PAUSE_ACTIVE_START = "pause_active_start"
-        private const val KEY_PAUSE_SESSIONS = "pause_sessions_json"
 
         // Rewire 30 micro-lessons
         private const val KEY_REWIRE_COMPLETED = "rewire_completed_ids"
@@ -69,9 +60,6 @@ class BreakFreeRepository(context: Context) {
 
         // AI chat: whether the suggestion chips tray is collapsed.
         private const val KEY_AI_SUGGESTIONS_HIDDEN = "ai_suggestions_hidden"
-
-        /** Keep the local history small; it is a counter and a pattern, not an archive. */
-        private const val MAX_PAUSE_SESSIONS = 500
 
         // AI provider settings. The key itself is kept in the encrypted store.
         private const val KEY_AI_PROVIDER = "ai_provider_kind"
@@ -172,25 +160,12 @@ class BreakFreeRepository(context: Context) {
             currentTimestamp = now,
             longestStreakSeconds = prefs.getLong(KEY_LONGEST_STREAK, 0L),
             relapsesCount = prefs.getInt(KEY_RELAPSES_COUNT, 0),
-            gracePeriodSavesCount = prefs.getInt(KEY_GRACE_SAVES, 0),
             sosCompletedCount = prefs.getInt(KEY_SOS_COUNT, 0)
         )
     }
 
     fun saveCleanSinceTimestamp(timestamp: Long) {
         prefs.edit().putLong(KEY_CLEAN_SINCE, timestamp).apply()
-    }
-
-    fun recordGracePeriodSave(): Int {
-        val current = prefs.getInt(KEY_GRACE_SAVES, 0) + 1
-        prefs.edit().putInt(KEY_GRACE_SAVES, current).apply()
-        return current
-    }
-
-    fun recordSosCompleted(): Int {
-        val current = prefs.getInt(KEY_SOS_COUNT, 0) + 1
-        prefs.edit().putInt(KEY_SOS_COUNT, current).apply()
-        return current
     }
 
     fun resetStreakDueToRelapse() {
@@ -206,71 +181,7 @@ class BreakFreeRepository(context: Context) {
             .apply()
     }
 
-    // ---------------------------------------------------------------------------------
-    // The Pause: a ten-minute gate offered before a relapse.
-    //
-    // Everything here is local-only. The promise is the sentence the user wants to read
-    // in that moment; the session history feeds the "urges survived" counter and, later,
-    // the weekly insight card. Nothing is uploaded.
-    // ---------------------------------------------------------------------------------
 
-    fun getMyPromise(): String = prefs.getString(KEY_MY_PROMISE, null).orEmpty()
-
-    fun saveMyPromise(text: String) {
-        prefs.edit().putString(KEY_MY_PROMISE, text.trim()).apply()
-    }
-
-    /** Start time of a gate that is currently open, or 0 when there is none. */
-    fun getActivePauseStart(): Long = prefs.getLong(KEY_PAUSE_ACTIVE_START, 0L)
-
-    fun setActivePauseStart(startedAtMs: Long) {
-        prefs.edit().putLong(KEY_PAUSE_ACTIVE_START, startedAtMs).apply()
-    }
-
-    fun getPauseSessions(): List<PauseSession> {
-        val raw = prefs.getString(KEY_PAUSE_SESSIONS, null) ?: return emptyList()
-        return try {
-            val arr = JSONArray(raw)
-            val list = mutableListOf<PauseSession>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                list.add(
-                    PauseSession(
-                        id = obj.optString("id"),
-                        startedAtMs = obj.optLong("startedAtMs", 0L),
-                        durationMs = obj.optLong("durationMs", PauseGateUiState.PAUSE_DURATION_MS),
-                        outcome = runCatching {
-                            PauseOutcome.valueOf(obj.optString("outcome"))
-                        }.getOrDefault(PauseOutcome.ENDED)
-                    )
-                )
-            }
-            list
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-
-    fun recordPauseSession(session: PauseSession): List<PauseSession> {
-        val updated = (listOf(session) + getPauseSessions()).take(MAX_PAUSE_SESSIONS)
-        val arr = JSONArray()
-        for (s in updated) {
-            arr.put(
-                JSONObject().apply {
-                    put("id", s.id)
-                    put("startedAtMs", s.startedAtMs)
-                    put("durationMs", s.durationMs)
-                    put("outcome", s.outcome.name)
-                }
-            )
-        }
-        prefs.edit().putString(KEY_PAUSE_SESSIONS, arr.toString()).apply()
-        return updated
-    }
-
-    /** How many waves the user has ridden out through the gate. */
-    fun getUrgesSurvivedCount(): Int =
-        getPauseSessions().count { it.outcome == PauseOutcome.SURVIVED }
 
     // ---------------------------------------------------------------------------------
     // Rewire 30: micro-lessons. Progress is local-only.
@@ -357,7 +268,6 @@ class BreakFreeRepository(context: Context) {
 
         prefs.edit()
             .putLong(KEY_LONGEST_STREAK, maxOf(localLongest, profile.longestStreakSeconds))
-            .putInt(KEY_GRACE_SAVES, maxOf(prefs.getInt(KEY_GRACE_SAVES, 0), profile.gracePeriodSavesCount))
             .putInt(KEY_SOS_COUNT, maxOf(prefs.getInt(KEY_SOS_COUNT, 0), profile.sosCompletedCount))
             .putInt(KEY_RELAPSES_COUNT, maxOf(prefs.getInt(KEY_RELAPSES_COUNT, 0), profile.relapsesCount))
             .apply()

@@ -34,6 +34,11 @@
       The app is fully usable without it; the reminder then arrives as a notification.
     -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!--
+      After a hard block, the flagged app's background process is killed so reopening it
+      starts from a fresh screen instead of landing back on the explicit page.
+    -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
 
     <!--
       The <application> label/icon is the app's system-level identity: it is what
@@ -165,11 +170,6 @@
         <!-- Fires on the release date so the commitment ends on its own. -->
         <receiver
             android:name=".monitoring.UninstallLockReleaseReceiver"
-            android:exported="false" />
-
-        <!-- Posts the 3/6/9-minute reminder while a ten-minute pause gate is open. -->
-        <receiver
-            android:name=".pause.PauseReminderReceiver"
             android:exported="false" />
 
         <!--

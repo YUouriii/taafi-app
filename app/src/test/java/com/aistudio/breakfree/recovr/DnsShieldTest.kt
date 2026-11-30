@@ -2,6 +2,7 @@ package com.aistudio.breakfree.recovr
 
 import com.aistudio.breakfree.recovr.monitoring.DnsBlocklist
 import com.aistudio.breakfree.recovr.monitoring.DnsPacket
+import com.aistudio.breakfree.recovr.monitoring.SafeSearchDns
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -50,6 +51,52 @@ class DnsBlocklistTest {
     @Test
     fun `tolerates a trailing root dot`() {
         assertTrue(DnsBlocklist.isBlocked("pornhub.com."))
+    }
+
+    @Test
+    fun `blocks a listed domain and its subdomains but not a lookalike`() {
+        DnsBlocklist.loadFromLines(
+            listOf(
+                "# a comment",
+                "",
+                "blocked-test.example",
+                "0.0.0.0 hosts-style.example"
+            )
+        )
+
+        assertTrue(DnsBlocklist.isBlocked("blocked-test.example"))
+        assertTrue(DnsBlocklist.isBlocked("cdn.blocked-test.example"))
+        assertTrue(DnsBlocklist.isBlocked("hosts-style.example"))
+        assertFalse(DnsBlocklist.isBlocked("notblocked-test.example"))
+        assertFalse(DnsBlocklist.isBlocked("example"))
+    }
+}
+
+class SafeSearchDnsTest {
+
+    @Test
+    fun `pins search engines to their filtered frontends`() {
+        assertEquals("forcesafesearch.google.com", SafeSearchDns.targetFor("www.google.com"))
+        assertEquals("forcesafesearch.google.com", SafeSearchDns.targetFor("google.co.uk"))
+        assertEquals("strict.bing.com", SafeSearchDns.targetFor("www.bing.com"))
+        assertEquals("safe.duckduckgo.com", SafeSearchDns.targetFor("duckduckgo.com"))
+        assertEquals("restrict.youtube.com", SafeSearchDns.targetFor("m.youtube.com"))
+    }
+
+    @Test
+    fun `does not touch unrelated hosts`() {
+        assertNull(SafeSearchDns.targetFor("googleadservices.com"))
+        assertNull(SafeSearchDns.targetFor("example.com"))
+        assertNull(SafeSearchDns.targetFor("notgoogle.com"))
+        assertNull(SafeSearchDns.targetFor(null))
+    }
+
+    @Test
+    fun `leaves google services and the youtube api alone`() {
+        assertNull(SafeSearchDns.targetFor("accounts.google.com"))
+        assertNull(SafeSearchDns.targetFor("mail.google.com"))
+        assertNull(SafeSearchDns.targetFor("drive.google.com"))
+        assertNull(SafeSearchDns.targetFor("youtubei.googleapis.com"))
     }
 }
 
@@ -149,6 +196,33 @@ class DnsPacketTest {
         val flags = u16(answer, 28 + 2)
         assertEquals(2, flags and 0x0F)
         assertEquals(1, u16(answer, 28 + 4))
+    }
+
+    @Test
+    fun `address answer carries the pinned record`() {
+        val request = query("www.google.com")
+        val parsed = DnsPacket.parseQuery(request, request.size)!!
+        assertEquals(1, parsed.questionType)
+
+        val address = byteArrayOf(216.toByte(), 239.toByte(), 38, 120)
+        val answer = DnsPacket.buildAddressResponse(parsed, request, listOf(address))
+        val payload = answer.copyOfRange(28, answer.size)
+
+        assertEquals(1, u16(payload, 6)) // one answer record
+        val addresses = DnsPacket.extractAddresses(payload, 1)
+        assertEquals(1, addresses.size)
+        assertTrue(addresses[0].contentEquals(address))
+    }
+
+    @Test
+    fun `buildQuery writes a readable A question`() {
+        val payload = DnsPacket.buildQuery("strict.bing.com", type = 1, id = 0x7777)
+
+        assertEquals(0x7777, u16(payload, 0))
+        assertEquals(1, u16(payload, 4))
+        assertEquals("strict.bing.com", readName(payload, 12))
+        val nameSize = 1 + "strict.bing.com".split(".").sumOf { it.length + 1 }
+        assertEquals(1, u16(payload, 12 + nameSize))
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────

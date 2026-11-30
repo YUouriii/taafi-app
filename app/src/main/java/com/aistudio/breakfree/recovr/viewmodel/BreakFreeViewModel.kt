@@ -13,7 +13,6 @@ import androidx.lifecycle.viewModelScope
 import com.aistudio.breakfree.recovr.ai.AiProviderConfig
 import com.aistudio.breakfree.recovr.ai.AiRecoveryCounselor
 import com.aistudio.breakfree.recovr.ai.CrisisSupport
-import com.aistudio.breakfree.recovr.ai.PauseMessages
 import com.aistudio.breakfree.recovr.data.BreakFreeRepository
 import com.aistudio.breakfree.recovr.data.FirestoreRecoveryRepository
 import com.aistudio.breakfree.recovr.data.RealtimeCommunityRepository
@@ -23,15 +22,10 @@ import com.aistudio.breakfree.recovr.model.ChatMessage
 import com.aistudio.breakfree.recovr.model.CommunityCategory
 import com.aistudio.breakfree.recovr.model.CommunityPost
 import com.aistudio.breakfree.recovr.model.DailyCheckIn
-import com.aistudio.breakfree.recovr.model.GracePeriodState
-import com.aistudio.breakfree.recovr.model.PauseGateUiState
-import com.aistudio.breakfree.recovr.model.PauseOutcome
-import com.aistudio.breakfree.recovr.model.PauseSession
 import com.aistudio.breakfree.recovr.model.StreakState
 import com.aistudio.breakfree.recovr.model.StreakSummary
 import com.aistudio.breakfree.recovr.model.UserProfile
 import com.aistudio.breakfree.recovr.monitoring.DnsShield
-import com.aistudio.breakfree.recovr.pause.PauseNotifier
 import com.aistudio.breakfree.recovr.stealth.StealthManager
 import com.aistudio.breakfree.recovr.monitoring.MonitoringManager
 import com.aistudio.breakfree.recovr.monitoring.MonitoringPreferences
@@ -93,18 +87,15 @@ class BreakFreeViewModel(application: Application) : AndroidViewModel(applicatio
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, StreakSummary.from(_streakState.value))
 
-    // Grace period state
-    val gracePeriodState: StateFlow<GracePeriodState> = MonitoringManager.gracePeriodState
-
     // Monitoring settings (persisted, shared with the accessibility service)
     private val _strictGuardEnabled = MutableStateFlow(monitoringPreferences.strictGuardEnabled)
     val strictGuardEnabled: StateFlow<Boolean> = _strictGuardEnabled.asStateFlow()
 
-    private val _warningBufferEnabled = MutableStateFlow(monitoringPreferences.warningBufferEnabled)
-    val warningBufferEnabled: StateFlow<Boolean> = _warningBufferEnabled.asStateFlow()
-
     private val _keywordFilterEnabled = MutableStateFlow(monitoringPreferences.keywordFilterEnabled)
     val keywordFilterEnabled: StateFlow<Boolean> = _keywordFilterEnabled.asStateFlow()
+
+    private val _safeSearchEnabled = MutableStateFlow(monitoringPreferences.safeSearchEnabled)
+    val safeSearchEnabled: StateFlow<Boolean> = _safeSearchEnabled.asStateFlow()
 
     private val _monitoringConsentGranted = MutableStateFlow(monitoringPreferences.monitoringConsentGranted)
     val monitoringConsentGranted: StateFlow<Boolean> = _monitoringConsentGranted.asStateFlow()
@@ -166,22 +157,6 @@ class BreakFreeViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isCheckInDialogOpen = MutableStateFlow(false)
     val isCheckInDialogOpen: StateFlow<Boolean> = _isCheckInDialogOpen.asStateFlow()
 
-    // SOS Modal state
-    private val _isSosModalVisible = MutableStateFlow(false)
-    val isSosModalVisible: StateFlow<Boolean> = _isSosModalVisible.asStateFlow()
-
-    // The Pause: a ten-minute gate offered instead of a relapse. The promise is the
-    // sentence the user wants to read in that moment; the counter is their private
-    // record of waves they rode out.
-    private val _pauseGate = MutableStateFlow(PauseGateUiState())
-    val pauseGate: StateFlow<PauseGateUiState> = _pauseGate.asStateFlow()
-
-    private val _myPromise = MutableStateFlow(repository.getMyPromise())
-    val myPromise: StateFlow<String> = _myPromise.asStateFlow()
-
-    private val _urgesSurvived = MutableStateFlow(repository.getUrgesSurvivedCount())
-    val urgesSurvived: StateFlow<Int> = _urgesSurvived.asStateFlow()
-
     // Rewire 30
     private val _rewireCompleted = MutableStateFlow(repository.getRewireCompletedIds())
     val rewireCompleted: StateFlow<Set<Int>> = _rewireCompleted.asStateFlow()
@@ -197,27 +172,9 @@ class BreakFreeViewModel(application: Application) : AndroidViewModel(applicatio
     private val _aiSuggestionsHidden = MutableStateFlow(repository.getAiSuggestionsHidden())
     val aiSuggestionsHidden: StateFlow<Boolean> = _aiSuggestionsHidden.asStateFlow()
 
-    private var pauseTickerJob: Job? = null
-
     // Dialog states
-    private val _showVictoryDialog = MutableStateFlow(false)
-    val showVictoryDialog: StateFlow<Boolean> = _showVictoryDialog.asStateFlow()
-
-    private val _showRelapseDialog = MutableStateFlow(false)
-    val showRelapseDialog: StateFlow<Boolean> = _showRelapseDialog.asStateFlow()
-
-    private val _showSetDateDialog = MutableStateFlow(false)
-    val showSetDateDialog: StateFlow<Boolean> = _showSetDateDialog.asStateFlow()
-
     private val _showResetConfirmationDialog = MutableStateFlow(false)
     val showResetConfirmationDialog: StateFlow<Boolean> = _showResetConfirmationDialog.asStateFlow()
-
-    /**
-     * Shown when the step-back window expires. Nothing is recorded until the user says
-     * what actually happened — a timer alone must never reset someone's streak.
-     */
-    private val _showRelapseConfirmation = MutableStateFlow(false)
-    val showRelapseConfirmation: StateFlow<Boolean> = _showRelapseConfirmation.asStateFlow()
 
     // Anonymous Community. The feed is public and lives in Firestore: a post exists for
     // everyone or not at all, so there is no on-device copy to fall back to.
@@ -282,15 +239,11 @@ class BreakFreeViewModel(application: Application) : AndroidViewModel(applicatio
     init {
         MonitoringManager.init(application)
         startLiveStreakEngine()
-        observeGracePeriodResolutions()
         initInitialChatMessages()
         _dailyCheckIns.value = repository.getCheckIns(currentOwner)
         // Posts cached on-device by older builds are not public posts; drop them.
         repository.clearLegacyCommunityCache()
         initAuthListener()
-        // A pause gate that was open when the process died is resumed from storage, so
-        // the ten minutes are never silently lost (and an expired one is closed out).
-        restorePauseGateIfActive()
         // If a duress PIN wiped recovery data, the in-memory streak/check-ins must be
         // re-read from storage once duress mode ends, so the dashboard shows the truth.
         viewModelScope.launch {
@@ -491,7 +444,6 @@ class BreakFreeViewModel(application: Application) : AndroidViewModel(applicatio
                 displayName = user.displayName ?: user.email?.substringBefore("@") ?: "Warrior",
                 cleanSinceTimestamp = _streakState.value.cleanSinceTimestamp,
                 longestStreakSeconds = _streakState.value.longestStreakSeconds,
-                gracePeriodSavesCount = _streakState.value.gracePeriodSavesCount,
                 sosCompletedCount = _streakState.value.sosCompletedCount,
                 relapsesCount = _streakState.value.relapsesCount,
                 createdAt = cloudProfileCreatedAt
@@ -527,51 +479,6 @@ class BreakFreeViewModel(application: Application) : AndroidViewModel(applicatio
                 _streakState.update { it.copy(currentTimestamp = System.currentTimeMillis()) }
             }
         }
-    }
-
-    private fun observeGracePeriodResolutions() {
-        viewModelScope.launch {
-            MonitoringManager.resolutionEvents.collect { event -> handleGraceResolution(event) }
-        }
-        // A resolution reached while the process was dead (e.g. the window expired with
-        // the app closed) is persisted; pick it up exactly once.
-        MonitoringManager.consumePendingResolution()?.let { handleGraceResolution(it) }
-    }
-
-    private fun handleGraceResolution(event: MonitoringManager.GraceResolutionEvent) {
-        MonitoringManager.clearPendingResolution()
-        when (event) {
-            is MonitoringManager.GraceResolutionEvent.StreakPreserved -> {
-                val newSaves = repository.recordGracePeriodSave()
-                _streakState.update { it.copy(gracePeriodSavesCount = newSaves) }
-                _showVictoryDialog.value = true
-                syncProfileToCloud()
-                triggerHaptic(longVibe = false)
-            }
-            is MonitoringManager.GraceResolutionEvent.StreakResetDueToTimeout -> {
-                // Ask before recording anything: a timer is not evidence of a relapse.
-                _showRelapseConfirmation.value = true
-                triggerHaptic(longVibe = true)
-            }
-        }
-    }
-
-    /** The user confirmed the slip: record it honestly and start over. */
-    fun confirmRelapse() {
-        _showRelapseConfirmation.value = false
-        repository.resetStreakDueToRelapse()
-        _streakState.value = repository.getStreakState()
-        _showRelapseDialog.value = true
-        syncProfileToCloud()
-    }
-
-    /** The user is still clean: count it as a save and protect the streak. */
-    fun dismissRelapseConfirmation() {
-        _showRelapseConfirmation.value = false
-        val newSaves = repository.recordGracePeriodSave()
-        _streakState.update { it.copy(gracePeriodSavesCount = newSaves) }
-        MonitoringManager.dismissFeedback()
-        syncProfileToCloud()
     }
 
     fun toggleLanguage() {
@@ -615,20 +522,20 @@ class BreakFreeViewModel(application: Application) : AndroidViewModel(applicatio
         if (!enabled && commitmentBlocksTampering()) return
         monitoringPreferences.strictGuardEnabled = enabled
         _strictGuardEnabled.value = enabled
-        if (!enabled) MonitoringManager.dismissFeedback()
         triggerHaptic(longVibe = false)
-    }
-
-    fun setWarningBufferEnabled(enabled: Boolean) {
-        if (!enabled && commitmentBlocksTampering()) return
-        monitoringPreferences.warningBufferEnabled = enabled
-        _warningBufferEnabled.value = enabled
     }
 
     fun setKeywordFilterEnabled(enabled: Boolean) {
         if (!enabled && commitmentBlocksTampering()) return
         monitoringPreferences.keywordFilterEnabled = enabled
         _keywordFilterEnabled.value = enabled
+    }
+
+    fun setSafeSearchEnabled(enabled: Boolean) {
+        if (!enabled && commitmentBlocksTampering()) return
+        monitoringPreferences.safeSearchEnabled = enabled
+        _safeSearchEnabled.value = enabled
+        triggerHaptic(longVibe = false)
     }
 
     fun grantMonitoringConsent() {
@@ -856,107 +763,6 @@ class BreakFreeViewModel(application: Application) : AndroidViewModel(applicatio
         handleAuthUserChanged(null)
     }
 
-    fun openSosModal() {
-        _isSosModalVisible.value = true
-        triggerHaptic(longVibe = false)
-    }
-
-    fun closeSosModal() {
-        _isSosModalVisible.value = false
-    }
-
-    fun completeSosSession() {
-        val newCount = repository.recordSosCompleted()
-        _streakState.update { it.copy(sosCompletedCount = newCount) }
-        _isSosModalVisible.value = false
-        syncProfileToCloud()
-        triggerHaptic(longVibe = false)
-    }
-
-    // ---------------------------------------------------------------------------------
-    // The Pause: ten minutes between the urge and the relapse.
-    // ---------------------------------------------------------------------------------
-
-    /**
-     * Opens the gate and starts the countdown. Three notifications are scheduled
-     * immediately from local templates, then replaced by the model's personalised
-     * versions if it answers in time — the gate itself never waits for the network.
-     */
-    fun startPauseGate() {
-        if (_pauseGate.value.isVisible) return
-        val now = System.currentTimeMillis()
-        val promise = _myPromise.value
-
-        repository.setActivePauseStart(now)
-        _isSosModalVisible.value = false
-
-        val templates = pauseTemplates(promise)
-        _pauseGate.value = PauseGateUiState(
-            isVisible = true,
-            startedAtMs = now,
-            remainingMs = PauseGateUiState.PAUSE_DURATION_MS,
-            messages = templates,
-            isPreparing = _aiConsentGranted.value
-        )
-        PauseNotifier.schedule(getApplication(), templates, now)
-        startPauseTicker()
-
-        if (!_aiConsentGranted.value) return
-
-        viewModelScope.launch {
-            val generated = aiCounselor.generatePauseMessages(
-                promise = promise,
-                cleanDays = _streakState.value.totalSecondsClean / SECONDS_PER_DAY,
-                bestStreakDays = _streakState.value.longestStreakSeconds / SECONDS_PER_DAY,
-                urgesSurvived = _urgesSurvived.value,
-                language = _language.value
-            )
-            val state = _pauseGate.value
-            if (!state.isVisible || state.startedAtMs != now) return@launch
-            if (generated.size < 3) {
-                _pauseGate.update { it.copy(isPreparing = false) }
-                return@launch
-            }
-            val personalised = List(3) { index -> generated.getOrElse(index) { templates[index] } }
-            _pauseGate.update { it.copy(messages = personalised, isPreparing = false) }
-            // Reschedule so the remaining alarms carry the model's wording too.
-            PauseNotifier.schedule(getApplication(), personalised, now)
-        }
-    }
-
-    /** Called when a pause notification is tapped: reopen the gate if it is still open. */
-    fun resumePauseGate() {
-        if (!_pauseGate.value.isVisible) restorePauseGateIfActive()
-    }
-
-    fun finishPauseGate(outcome: PauseOutcome) {
-        val state = _pauseGate.value
-        if (!state.isVisible) return
-        pauseTickerJob?.cancel()
-        PauseNotifier.cancel(getApplication())
-        repository.setActivePauseStart(0L)
-        repository.recordPauseSession(
-            PauseSession(
-                id = UUID.randomUUID().toString(),
-                startedAtMs = state.startedAtMs,
-                durationMs = state.durationMs,
-                outcome = outcome
-            )
-        )
-        if (outcome == PauseOutcome.SURVIVED) {
-            _urgesSurvived.value = repository.getUrgesSurvivedCount()
-            toast(Translations.t("pause_gate_survived_toast", _language.value))
-            triggerHaptic(longVibe = false)
-        }
-        _pauseGate.value = PauseGateUiState()
-    }
-
-    fun saveMyPromise(text: String) {
-        repository.saveMyPromise(text)
-        _myPromise.value = repository.getMyPromise()
-        toast(Translations.t("pause_promise_saved", _language.value))
-    }
-
     // ---------------------------------------------------------------------------------
     // Rewire 30: micro-lessons.
     // ---------------------------------------------------------------------------------
@@ -997,115 +803,15 @@ class BreakFreeViewModel(application: Application) : AndroidViewModel(applicatio
         _aiSuggestionsHidden.value = hidden
     }
 
-    private fun pauseTemplates(promise: String): List<String> = PauseMessages.templates(
-        promise = promise,
-        cleanDays = _streakState.value.totalSecondsClean / SECONDS_PER_DAY,
-        bestDays = _streakState.value.longestStreakSeconds / SECONDS_PER_DAY,
-        urgesSurvived = _urgesSurvived.value,
-        language = _language.value
-    )
-
-    private fun startPauseTicker() {
-        pauseTickerJob?.cancel()
-        pauseTickerJob = viewModelScope.launch {
-            while (isActive) {
-                val state = _pauseGate.value
-                if (!state.isVisible) break
-                val remaining =
-                    (state.durationMs - (System.currentTimeMillis() - state.startedAtMs))
-                        .coerceAtLeast(0L)
-                _pauseGate.update { it.copy(remainingMs = remaining) }
-                if (remaining <= 0L) break
-                delay(500L)
-            }
-        }
-    }
-
-    private fun restorePauseGateIfActive() {
-        val start = repository.getActivePauseStart()
-        if (start <= 0L) return
-        val elapsed = System.currentTimeMillis() - start
-        when {
-            elapsed < 0L -> repository.setActivePauseStart(0L)
-            elapsed < PauseGateUiState.PAUSE_DURATION_MS -> {
-                _pauseGate.value = PauseGateUiState(
-                    isVisible = true,
-                    startedAtMs = start,
-                    remainingMs = PauseGateUiState.PAUSE_DURATION_MS - elapsed,
-                    messages = pauseTemplates(_myPromise.value),
-                    isPreparing = false
-                )
-                // The alarms were scheduled before the process died and normally survive
-                // it, but a user-level force-stop clears them. Re-arming from the original
-                // start time is harmless when they are already queued (the past offsets
-                // are skipped) and is the difference between a restored gate that
-                // reminds the user and one that stays silent.
-                PauseNotifier.schedule(
-                    getApplication(),
-                    pauseTemplates(_myPromise.value),
-                    start
-                )
-                startPauseTicker()
-            }
-
-            else -> {
-                repository.recordPauseSession(
-                    PauseSession(
-                        id = UUID.randomUUID().toString(),
-                        startedAtMs = start,
-                        durationMs = PauseGateUiState.PAUSE_DURATION_MS,
-                        outcome = PauseOutcome.ABANDONED
-                    )
-                )
-                repository.setActivePauseStart(0L)
-            }
-        }
-    }
-
-    fun simulateGracePeriod() {
-        MonitoringManager.triggerGracePeriod(
-            detectedTarget = "adult-preview-example.com/explicit",
-            totalSeconds = monitoringPreferences.graceBufferSeconds()
-        )
-    }
-
-    fun dismissVictoryDialog() {
-        _showVictoryDialog.value = false
-        MonitoringManager.dismissFeedback()
-    }
-
-    fun dismissRelapseDialog() {
-        _showRelapseDialog.value = false
-        MonitoringManager.dismissFeedback()
-    }
-
     fun manualResetStreak() {
         repository.resetStreakDueToRelapse()
         _streakState.value = repository.getStreakState()
         _showResetConfirmationDialog.value = false
-        _showRelapseDialog.value = true
         syncProfileToCloud()
     }
 
     fun showResetDialog(show: Boolean) {
         _showResetConfirmationDialog.value = show
-    }
-
-    fun showSetDateDialog(show: Boolean) {
-        _showSetDateDialog.value = show
-    }
-
-    fun setCustomCleanDays(days: Int) {
-        val newTimestamp = System.currentTimeMillis() - (days.toLong() * 24 * 3600 * 1000)
-        repository.saveCleanSinceTimestamp(newTimestamp)
-        _streakState.update {
-            it.copy(
-                cleanSinceTimestamp = newTimestamp,
-                currentTimestamp = System.currentTimeMillis()
-            )
-        }
-        _showSetDateDialog.value = false
-        syncProfileToCloud()
     }
 
     // Community methods

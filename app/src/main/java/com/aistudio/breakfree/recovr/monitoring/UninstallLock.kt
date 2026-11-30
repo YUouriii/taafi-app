@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.util.Log
+import com.aistudio.breakfree.recovr.BuildConfig
 import com.aistudio.breakfree.recovr.R
 import com.aistudio.breakfree.recovr.model.AppLanguage
 import java.text.DateFormat
@@ -238,37 +239,101 @@ object UninstallLock {
 
     /**
      * When the app holds Device Owner status (via ADB command or provisioning),
-     * this permanently disables the Uninstall button across the entire Android OS
-     * and disables Factory Reset in Settings.
+     * this disables OS-level uninstall, blocks factory reset/safe boot/ADB, and
+     * locks critical runtime permissions so the protection cannot be weakened while
+     * the commitment is active.
      */
     fun applyDeviceOwnerPolicies(context: Context) {
         try {
             val dpm = dpm(context)
             val admin = adminComponent(context)
-            if (dpm.isDeviceOwnerApp(context.packageName)) {
-                dpm.setUninstallBlocked(admin, context.packageName, true)
-                dpm.addUserRestriction(admin, android.os.UserManager.DISALLOW_FACTORY_RESET)
-                dpm.addUserRestriction(admin, android.os.UserManager.DISALLOW_SAFE_BOOT)
-                Log.i(TAG, "Device Owner policies enforced: OS-level uninstall & factory reset are disabled")
+            if (!dpm.isDeviceOwnerApp(context.packageName)) return
+
+            dpm.setUninstallBlocked(admin, context.packageName, true)
+            dpm.addUserRestriction(admin, android.os.UserManager.DISALLOW_FACTORY_RESET)
+            dpm.addUserRestriction(admin, android.os.UserManager.DISALLOW_SAFE_BOOT)
+            dpm.addUserRestriction(admin, android.os.UserManager.DISALLOW_UNINSTALL_APPS)
+            dpm.addUserRestriction(admin, android.os.UserManager.DISALLOW_APPS_CONTROL)
+            if (!BuildConfig.DEBUG) {
+                dpm.addUserRestriction(admin, android.os.UserManager.DISALLOW_DEBUGGING_FEATURES)
+            } else {
+                Log.w(TAG, "DEBUG build: skipping DISALLOW_DEBUGGING_FEATURES to keep adb available for testing")
             }
+
+            // Keep critical runtime permissions granted; user cannot revoke them in Settings
+            // while this grant state is policy-controlled.
+            val criticalPermissions = listOf(
+                android.Manifest.permission.POST_NOTIFICATIONS
+            )
+            for (permission in criticalPermissions) {
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                        dpm.setPermissionGrantState(
+                            admin,
+                            context.packageName,
+                            permission,
+                            DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
+                        )
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not lock permission $permission", e)
+                }
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                try {
+                    dpm.setPermissionPolicy(
+                        admin,
+                        DevicePolicyManager.PERMISSION_POLICY_AUTO_GRANT
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not set permission policy", e)
+                }
+            }
+
+            Log.i(TAG, "Device Owner policies enforced: uninstall, reset, safe boot, ADB, and critical permissions locked")
         } catch (e: Exception) {
             Log.e(TAG, "Could not apply Device Owner policies", e)
         }
     }
 
     /**
-     * Lifts the OS-level uninstall block and factory reset restriction when the 90 days are up.
+     * Lifts the OS-level uninstall block and restrictions when the 90 days are up.
      */
     fun clearDeviceOwnerPolicies(context: Context) {
         try {
             val dpm = dpm(context)
             val admin = adminComponent(context)
-            if (dpm.isDeviceOwnerApp(context.packageName)) {
-                dpm.setUninstallBlocked(admin, context.packageName, false)
-                dpm.clearUserRestriction(admin, android.os.UserManager.DISALLOW_FACTORY_RESET)
-                dpm.clearUserRestriction(admin, android.os.UserManager.DISALLOW_SAFE_BOOT)
-                Log.i(TAG, "Device Owner policies cleared")
+            if (!dpm.isDeviceOwnerApp(context.packageName)) return
+
+            dpm.setUninstallBlocked(admin, context.packageName, false)
+            dpm.clearUserRestriction(admin, android.os.UserManager.DISALLOW_FACTORY_RESET)
+            dpm.clearUserRestriction(admin, android.os.UserManager.DISALLOW_SAFE_BOOT)
+            dpm.clearUserRestriction(admin, android.os.UserManager.DISALLOW_DEBUGGING_FEATURES)
+            dpm.clearUserRestriction(admin, android.os.UserManager.DISALLOW_UNINSTALL_APPS)
+            dpm.clearUserRestriction(admin, android.os.UserManager.DISALLOW_APPS_CONTROL)
+
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                try {
+                    dpm.setPermissionPolicy(
+                        admin,
+                        DevicePolicyManager.PERMISSION_POLICY_PROMPT
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not reset permission policy", e)
+                }
+                try {
+                    dpm.setPermissionGrantState(
+                        admin,
+                        context.packageName,
+                        android.Manifest.permission.POST_NOTIFICATIONS,
+                        DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not reset POST_NOTIFICATIONS grant state", e)
+                }
             }
+
+            Log.i(TAG, "Device Owner policies cleared")
         } catch (e: Exception) {
             Log.e(TAG, "Could not clear Device Owner policies", e)
         }

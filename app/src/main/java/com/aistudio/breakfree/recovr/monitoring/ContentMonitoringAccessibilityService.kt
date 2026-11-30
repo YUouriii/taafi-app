@@ -1,9 +1,7 @@
 package com.aistudio.breakfree.recovr.monitoring
 
 import android.accessibilityservice.AccessibilityService
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
+import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -13,9 +11,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.core.app.NotificationCompat
 import com.aistudio.breakfree.recovr.MainActivity
-import com.aistudio.breakfree.recovr.R
 import com.aistudio.breakfree.recovr.localization.Translations
 import com.aistudio.breakfree.recovr.model.AppLanguage
 import kotlinx.coroutines.CoroutineScope
@@ -41,8 +37,6 @@ class ContentMonitoringAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "BreakFreeService"
-        const val CHANNEL_ID = "breakfree_grace_period_channel"
-        const val NOTIFICATION_ID = 1001
 
         /** Events from these packages say nothing about what the user is looking at. */
         private val IGNORED_PACKAGES = setOf(
@@ -66,20 +60,16 @@ class ContentMonitoringAccessibilityService : AccessibilityService() {
         private const val MAX_CHILDREN = 25
 
         /**
-         * How long a page stays quiet after the user left it. Without this, the page is
-         * still in front when the countdown resolves (they switched apps rather than
-         * closed the tab), and the very next scan starts a new window — a nag loop that
-         * also inflates the saved-streak counter.
+         * Short anti-flicker window: prevents the same event burst from re-opening the cover.
          */
-        private const val RESOLVED_PAGE_COOLDOWN_MS = 60_000L
+        private const val HARD_BLOCK_COOLDOWN_MS = 5_000L
 
         /**
-         * Shorter window used when the address bar cannot be read at all. Kept short
-         * (5 s) so that closing and reopening the browser does not noticeably delay
-         * detection — just long enough to swallow the tail of the accessibility-event
-         * burst from the previous page.
+         * Number of Back presses sent when the user steps back from a hard block. The
+         * flagged page is popped from the app's own back stack, so reopening the app does
+         * not land straight back on the search results that were just blocked.
          */
-        private const val RESOLVED_UNKNOWN_PAGE_COOLDOWN_MS = 5_000L
+        private const val BACK_PRESSES_ON_STEP_BACK = 2
 
         /** Same key [com.aistudio.breakfree.recovr.data.BreakFreeRepository] writes. */
         private const val KEY_LANGUAGE = "selected_language"
@@ -110,29 +100,21 @@ class ContentMonitoringAccessibilityService : AccessibilityService() {
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var graceStateObservationJob: Job? = null
-    private var notificationManager: NotificationManager? = null
     private var preferences: MonitoringPreferences? = null
 
-    /** Draws the reminder over the flagged app when the overlay permission is granted. */
-    private var overlayController: GraceOverlayController? = null
+    /** Full-screen block that covers explicit content the moment it is detected. */
+    private var blockOverlayController: StrictBlockOverlayController? = null
+
+    /** Package whose content is currently covered by the block screen, if any. */
+    private var blockedPackage: String? = null
+
+    /** Guards against a double exit when the overlay could not be drawn at all. */
+    private var lastCleanExitAtMillis = 0L
 
     private val scanInFlight = AtomicBoolean(false)
     private var lastScanAtMillis = 0L
 
-    /**
-     * Identity of the surface that was flagged: the address-bar text for a browser,
-     * `app://<package>` for an app.
-     */
-    private var graceTriggerSurface: String? = null
-    /** Package name of the app in which the current step-back window was triggered. */
-    private var graceTriggerPackage: String? = null
-
-    /**
-     * The surface the user was on when the last countdown resolved, and when. A surface
-     * that was just left stays quiet for a minute so a single navigation does not bounce
-     * straight back into a new countdown; a different one is flagged immediately.
-     */
+    /** The surface that was just blocked, and when, for the short anti-flicker cooldown. */
     private var lastResolvedSurface: String? = null
     private var lastResolvedAtMillis = 0L
 
@@ -141,48 +123,12 @@ class ContentMonitoringAccessibilityService : AccessibilityService() {
         MonitoringManager.init(this)
         preferences = MonitoringPreferences(this)
         MonitoringManager.setServiceConnected(true)
-
-        notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        createNotificationChannel()
-        overlayController = GraceOverlayController(this)
-
-        observeGracePeriodState()
-        Log.i(TAG, "ContentMonitoringAccessibilityService activated and guarding monitored apps.")
-    }
-
-    private fun observeGracePeriodState() {
-        graceStateObservationJob?.cancel()
-        graceStateObservationJob = serviceScope.launch {
-            var wasActive = false
-            MonitoringManager.gracePeriodState.collect { state ->
-                // Remember the surface the user left, so the same page is not flagged
-                // again a fraction of a second after the countdown resolves.
-                if (wasActive && !state.isGraceActive) {
-                    if (state.isResolvedBySelfControl) {
-                        lastResolvedSurface = graceTriggerSurface
-                        lastResolvedAtMillis = SystemClock.elapsedRealtime()
-                    }
-                    graceTriggerPackage = null
-                }
-                wasActive = state.isGraceActive
-
-                // The overlay is the primary reminder when the user allowed it; the
-                // notification is the fallback when the overlay cannot be drawn. Both
-                // are driven by the same state, so they can never disagree.
-                val overlayShowing =
-                    overlayController?.syncWith(state, currentLanguage()) ?: false
-
-                if (state.isGraceActive && !overlayShowing) {
-                    showOrUpdateGraceNotification(
-                        remainingSeconds = state.remainingSeconds,
-                        totalSeconds = state.totalSeconds
-                    )
-                } else {
-                    // Nothing to remind about, or the card on screen is doing it.
-                    cancelGraceNotification()
-                }
-            }
+        if (!UninstallLock.releaseIfDue(this)) {
+            UninstallLock.ensureDeviceOwnerCommitment(this)
         }
+
+        blockOverlayController = StrictBlockOverlayController(this)
+        Log.i(TAG, "ContentMonitoringAccessibilityService activated and guarding monitored apps.")
     }
 
     /**
@@ -204,6 +150,22 @@ class ContentMonitoringAccessibilityService : AccessibilityService() {
         // resolves the countdown the overlay is showing and makes it flicker.
         if (packageName == this.packageName) return
 
+        // A hard block covers the flagged app. Moving to any other app is the user
+        // accepting the step back, so the cover comes down with them. Recents, the
+        // notification shade and permission dialogs are transient surfaces, not a
+        // decision to leave, so they never unlock the block.
+        if (blockOverlayController?.isShowing == true) {
+            val blocked = blockedPackage
+            val transient = packageName in IGNORED_PACKAGES || isKeyboard(packageName)
+            if (blocked != null && packageName != blocked && !transient) {
+                blockOverlayController?.hide()
+                blockedPackage = null
+            } else if (blocked == null || packageName == blocked) {
+                // Still on the blocked page: nothing to scan, it is already covered.
+                return
+            }
+        }
+
         // Guard against deactivation, uninstall, or settings tampering during 90-day lock.
         // The row-click check comes first: it is the precise "user just tapped the
         // BreakFree row in a Settings list" signal.
@@ -215,26 +177,7 @@ class ContentMonitoringAccessibilityService : AccessibilityService() {
         val isBrowser = packageName in ExplicitContentDetector.monitoredBrowsers
         val isMonitoredApp = packageName in ExplicitContentDetector.monitoredApps
 
-        // 1. Moving to a different app is the reversal we want to reward. It does not
-        //    matter whether the new app is the launcher, a chat, or another monitored
-        //    app: the user has left the surface that was flagged.
-        if (MonitoringManager.gracePeriodState.value.isGraceActive) {
-            val trigger = graceTriggerPackage
-            val leftFlaggedApp = if (trigger != null) {
-                packageName != trigger
-            } else {
-                // The countdown survived a process restart, so the trigger app is
-                // unknown. Treat a move to an unmonitored app as a step-back.
-                !isBrowser && !isMonitoredApp
-            }
-            if (leftFlaggedApp) {
-                Log.i(TAG, "User left the flagged app. Step-back detected.")
-                MonitoringManager.stepBackAndResolve()
-                return
-            }
-        }
-
-        // 2. Only inspect browsers and the apps the user explicitly opted into.
+        // Only inspect browsers and the apps the user explicitly opted into.
         if (!isBrowser && !isMonitoredApp) return
 
         val prefs = preferences ?: return
@@ -593,6 +536,12 @@ class ContentMonitoringAccessibilityService : AccessibilityService() {
             content.contains("تنبيهات") ||
             content.contains("الإشعارات") ||
             content.contains("إدارة التنبيهات") ||
+            // App permissions screen: revoking them weakens protection.
+            content.contains("permission") ||
+            content.contains("أذونات") ||
+            content.contains("الأذونات") ||
+            content.contains("صلاحيات") ||
+            content.contains("الصلاحيات") ||
             // Overlay / display-over-apps wording: stock Android and MIUI.
             content.contains("display over") ||
             content.contains("over other apps") ||
@@ -726,7 +675,7 @@ class ContentMonitoringAccessibilityService : AccessibilityService() {
             mentionsApp && hasProtectionScreen && hasSwitchNode && alignedSwitch -> UninstallAttempt.PROTECTION_SCREEN
             else -> UninstallAttempt.NONE
         }.also { attempt ->
-            if (attempt != UninstallAttempt.NONE) {
+            if (attempt != UninstallAttempt.NONE && Log.isLoggable(TAG, Log.DEBUG)) {
                 Log.d(
                     TAG,
                     "GuardScan pkg=${root.packageName} attempt=$attempt mentionsApp=$mentionsApp " +
@@ -767,20 +716,99 @@ class ContentMonitoringAccessibilityService : AccessibilityService() {
                     // The matched word is deliberately not logged: the service promises
                     // that page text never leaves memory, and logcat ends up in bug
                     // reports. The fact of a match is enough for diagnostics.
-                    Log.w(TAG, "Explicit content detected. Starting step-back window.")
-                    graceTriggerSurface = outcome.surfaceKey
-                    graceTriggerPackage = packageName
-                    MonitoringManager.triggerGracePeriod(
-                        detectedTarget = outcome.matched,
-                        totalSeconds = prefs?.graceBufferSeconds() ?: MonitoringPreferences.GRACE_BUFFER_SECONDS
-                    )
-                } else {
-                    resolveIfNavigatedAway(outcome.addressBarText)
+                    Log.w(TAG, "Explicit content detected. Covering the page.")
+                    enforceBlock(packageName, outcome.surfaceKey)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error while inspecting accessibility node tree", e)
             } finally {
                 scanInFlight.set(false)
+            }
+        }
+    }
+
+    /**
+     * Covers the flagged page immediately. The block is the intervention: the content is
+     * hidden before it can be watched, and the only way out is a breathing countdown and
+     * an explicit "step back" that returns to the home screen.
+     *
+     * No streak is touched here. The block already prevented the exposure, so counting it
+     * as a relapse would punish the user for something the Shield stopped.
+     */
+    private fun enforceBlock(packageName: String, surfaceKey: String?) {
+        if (blockOverlayController?.isShowing == true) return
+
+        blockedPackage = packageName
+        lastResolvedSurface = surfaceKey
+        lastResolvedAtMillis = SystemClock.elapsedRealtime()
+
+        val shown = blockOverlayController?.show(
+            language = currentLanguage(),
+            onStepBack = { leaveFlaggedApp(packageName) }
+        ) ?: false
+
+        if (!shown) {
+            // No overlay permission, or the window was rejected: leaving the page is
+            // still a block, so fall back to the same clean exit.
+            leaveFlaggedApp(packageName)
+        }
+    }
+
+    /**
+     * A hard block must not leave the risky page as the app's current state. Going Home
+     * alone is not enough: Chrome and YouTube restore the last tab, so the next open
+     * lands right back on the blocked search and the block repeats forever.
+     *
+     * This clears the flagged app's task stack (a fresh launch of its main activity),
+     * returns Home, and then kills its background process. Reopening the app starts from
+     * its main screen rather than the explicit search. Apps that persist tabs of their
+     * own can still show that tab again; if they do, it is detected and blocked again.
+     */
+    private fun leaveFlaggedApp(packageName: String) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastCleanExitAtMillis < 1_000L) return
+        lastCleanExitAtMillis = now
+        blockedPackage = null
+        serviceScope.launch {
+            // The block window is removed synchronously before this callback runs, but
+            // give the window manager one frame to return focus to the flagged app.
+            delay(150L)
+
+            var taskCleared = false
+            try {
+                val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+                if (launchIntent != null) {
+                    // CLEAR_TASK removes every activity in that app's task, including the
+                    // search results screen the user just stepped back from.
+                    launchIntent.addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    )
+                    startActivity(launchIntent)
+                    taskCleared = true
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not reset the flagged app's task", e)
+            }
+
+            if (!taskCleared) {
+                repeat(BACK_PRESSES_ON_STEP_BACK) {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    delay(180L)
+                }
+            }
+
+            delay(200L)
+            performGlobalAction(GLOBAL_ACTION_HOME)
+
+            // Give Home time to take focus before killing the now-backgrounded app.
+            delay(200L)
+            try {
+                val manager = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                manager?.killBackgroundProcesses(packageName)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not clear the flagged app's background state", e)
             }
         }
     }
@@ -799,36 +827,10 @@ class ContentMonitoringAccessibilityService : AccessibilityService() {
         if (lastResolvedAtMillis == 0L) return false
         val elapsed = SystemClock.elapsedRealtime() - lastResolvedAtMillis
         val resolved = lastResolvedSurface
-
-        // When the surface cannot be identified (or the last resolved one is unknown),
-        // we cannot tell if it is the same page or a brand-new session. Use a very short
-        // cooldown just to prevent the same accessibility-event burst from re-triggering,
-        // but not long enough to delay detection after a browser restart.
         if (resolved == null || currentSurface.isNullOrBlank()) {
-            return elapsed <= RESOLVED_UNKNOWN_PAGE_COOLDOWN_MS
+            return elapsed <= HARD_BLOCK_COOLDOWN_MS
         }
-        // Only suppress when it is literally the same surface that was just left.
-        return elapsed <= RESOLVED_PAGE_COOLDOWN_MS && currentSurface == resolved
-    }
-
-    /**
-     * If the address bar now points somewhere else and that page is not itself explicit,
-     * the user has navigated away and the streak is safe. Comparing against the address
-     * captured at trigger time avoids resolving on pages whose *content* matched while
-     * the URL stayed the same.
-     */
-    private fun resolveIfNavigatedAway(currentAddress: String?) {
-        if (!MonitoringManager.gracePeriodState.value.isGraceActive) return
-        val triggerAddress = graceTriggerSurface ?: return
-        // App surfaces carry an `app://` key and have no address to compare. Moving
-        // between apps is handled by the package check in onAccessibilityEvent.
-        if (triggerAddress.startsWith("app://")) return
-        if (currentAddress.isNullOrBlank() || currentAddress == triggerAddress) return
-        if (ExplicitContentDetector.isExplicitDomain(currentAddress).first) return
-
-        // The address itself is not logged: it can contain a search query.
-        Log.i(TAG, "Browser navigated to a safe page. Step-back detected.")
-        MonitoringManager.stepBackAndResolve()
+        return elapsed <= HARD_BLOCK_COOLDOWN_MS && currentSurface == resolved
     }
 
     /**
@@ -930,6 +932,12 @@ class ContentMonitoringAccessibilityService : AccessibilityService() {
 
         // With keyword filtering off only the host matters, and that was checked above.
         if (!includeKeywords) return ScanOutcome(null, addressBarText, addressBarText)
+
+        // A search URL carries the query that was typed. Catching it here stops the
+        // search before results are ever requested — the difference between "you can
+        // search for it and then get a reminder" and "you cannot search for it".
+        val queryCheck = ExplicitContentDetector.isExplicitContent(addressBarText, includeKeywords = true)
+        if (queryCheck.first) return ScanOutcome(queryCheck.second, addressBarText, addressBarText)
 
         // ── Second pass: page content only ─────────────────────────────────────
         var matched: String? = null
@@ -1071,131 +1079,18 @@ class ContentMonitoringAccessibilityService : AccessibilityService() {
         node.isEditable ||
             node.className?.toString()?.contains("EditText", ignoreCase = true) == true
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val language = currentLanguage()
-            // In Stealth Mode even the channel name in system settings must not give the
-            // app away, so the channel is re-created with neutral copy.
-            val stealth = com.aistudio.breakfree.recovr.stealth.StealthPreferences.isStealthEnabled(this) &&
-                com.aistudio.breakfree.recovr.stealth.StealthPreferences.discreetNotifications(this)
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                Translations.t(
-                    if (stealth) "stealth_notif_channel" else "grace_notification_channel",
-                    language
-                ),
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = Translations.t(
-                    if (stealth) "stealth_notif_channel_desc" else "grace_notification_channel_desc",
-                    language
-                )
-                enableVibration(true)
-            }
-            notificationManager?.createNotificationChannel(channel)
-        }
-    }
-
-    /**
-     * The detected address is deliberately not shown: it can contain a search query the
-     * user would not want on a lock screen or in a notification shade.
-     */
-    private fun showOrUpdateGraceNotification(
-        remainingSeconds: Int,
-        totalSeconds: Int
-    ) {
-        // Resolves to the enabled launcher component, so tapping still opens the app when
-        // Stealth Mode has disabled MainActivity in favour of an alias.
-        val appIntent = appLaunchIntent(this)
-        val appPendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            appIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val mins = remainingSeconds / 60
-        val secs = remainingSeconds % 60
-        val timeString = String.format(Locale.US, "%02d:%02d", mins, secs)
-        val language = currentLanguage()
-
-        val remainingLine = Translations.t("grace_notification_remaining", language)
-            .replace("{time}", timeString)
-            .replace("{total}", totalSeconds.toString())
-
-        val stealth = com.aistudio.breakfree.recovr.stealth.StealthPreferences.isStealthEnabled(this) &&
-            com.aistudio.breakfree.recovr.stealth.StealthPreferences.discreetNotifications(this)
-
-        // Nothing in the shade may mention recovery, urges or explicit content while
-        // Stealth Mode is on: neutral copy is used end to end.
-        val detectedLine = Translations.t(
-            if (stealth) "grace_notification_detected_stealth" else "grace_notification_detected",
-            language
-        )
-        val title = Translations.t(
-            if (stealth) "stealth_grace_title" else "grace_notification_title",
-            language
-        )
-        val bodyText = Translations.t(
-            if (stealth) "stealth_grace_text" else "grace_notification_text",
-            language
-        )
-        val staysLine = Translations.t(
-            if (stealth) "stealth_grace_stays" else "grace_notification_stays",
-            language
-        )
-        val notRecordedLine = Translations.t(
-            if (stealth) "stealth_grace_not_recorded" else "grace_notification_not_recorded",
-            language
-        )
-
-        val smallIcon = R.drawable.ic_stat_shield
-
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(smallIcon)
-            .setContentTitle("$title ($timeString)")
-            .setContentText(bodyText)
-            .setStyle(
-                NotificationCompat.BigTextStyle().bigText(
-                    detectedLine + "\n" +
-                        remainingLine + "\n" +
-                        staysLine + "\n" +
-                        notRecordedLine
-                )
-            )
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            // Ongoing + no clear action: the shade entry cannot be swiped away while the
-            // countdown runs. It disappears only when the state resolves (tab closed,
-            // browser left, or the window expired) because the service cancels it.
-            .setOngoing(true)
-            .setAutoCancel(false)
-            // The countdown updates every second; never re-alert on those updates.
-            .setOnlyAlertOnce(true)
-            // Keep the detected target off the lock screen.
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setContentIntent(appPendingIntent)
-
-        notificationManager?.notify(NOTIFICATION_ID, builder.build())
-    }
-
-    private fun cancelGraceNotification() {
-        notificationManager?.cancel(NOTIFICATION_ID)
-    }
-
     override fun onInterrupt() {
         Log.w(TAG, "ContentMonitoringAccessibilityService interrupted.")
-        // The countdown may still be running, but nothing is watching the screen any
-        // more, so the window must not stay on screen as a stale reminder.
-        overlayController?.hide()
+        blockOverlayController?.hide()
+        blockedPackage = null
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        graceStateObservationJob?.cancel()
-        overlayController?.destroy()
-        overlayController = null
+        blockOverlayController?.destroy()
+        blockOverlayController = null
+        blockedPackage = null
         serviceScope.cancel()
         MonitoringManager.setServiceConnected(false)
-        cancelGraceNotification()
     }
 }

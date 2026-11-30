@@ -475,14 +475,13 @@ fun GhostButton(
     }
 }
 
-/** Screen header used by every tab: identity, title, SOS shortcut. */
+/** Screen header used by every tab: identity and title. */
 @Composable
 fun ScreenHeader(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     iconType: CostumeIconType? = null,
-    onSosClick: (() -> Unit)? = null,
     trailing: @Composable (() -> Unit)? = null
 ) {
     Row(
@@ -512,42 +511,10 @@ fun ScreenHeader(
                 )
             }
         }
-        if (onSosClick != null) {
-            SosChip(onClick = onSosClick)
-        }
         if (trailing != null) {
             Spacer(modifier = Modifier.width(8.dp))
             trailing()
         }
-    }
-}
-
-@Composable
-fun SosChip(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(50))
-            .background(DangerRed.copy(alpha = 0.14f))
-            .border(1.dp, DangerRed.copy(alpha = 0.5f), RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Icon(
-            imageVector = CostumeIconType.ALERT.toVector(),
-            contentDescription = null,
-            tint = DangerRed,
-            modifier = Modifier.size(14.dp)
-        )
-        Text(
-            text = "SOS",
-            color = DangerRed,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.8.sp
-        )
     }
 }
 

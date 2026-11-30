@@ -152,7 +152,6 @@ class FirestoreRecoveryRepository(
             "displayName" to profile.displayName,
             "cleanSinceTimestamp" to profile.cleanSinceTimestamp,
             "longestStreakSeconds" to profile.longestStreakSeconds,
-            "gracePeriodSavesCount" to profile.gracePeriodSavesCount,
             "sosCompletedCount" to profile.sosCompletedCount,
             "relapsesCount" to profile.relapsesCount,
             // Never rewrite createdAt on an update: the rules require it to be stable.
